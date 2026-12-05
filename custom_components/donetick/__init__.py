@@ -14,7 +14,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.components import webhook
 from hashlib import sha256
-from .const import (DOMAIN, CONF_URL, CONF_TOKEN, CONF_SHOW_DUE_IN, CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL, SERVICE_REDEEM_REWARD, SERVICE_GET_REWARD_WEBHOOK_URL, REWARD_APPROVED_EVENT,
+from .const import (DOMAIN, CONF_URL, CONF_TOKEN, CONF_SHOW_DUE_IN, CONF_SHOW_AWAITING_TRIGGER, CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL, SERVICE_REDEEM_REWARD, SERVICE_GET_REWARD_WEBHOOK_URL, REWARD_APPROVED_EVENT,
                     HISTORY_COMPLETED, HISTORY_PENDING_APPROVAL)
 from .api import DonetickApiClient, normalize_due_date
 from .user_mapping import completion_user
@@ -158,6 +158,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.data[CONF_URL],
         entry.data[CONF_TOKEN],
         session,
+        include_awaiting_trigger=entry.data.get(CONF_SHOW_AWAITING_TRIGGER, False),
     )
 
     refresh_interval_seconds = entry.data.get(CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL)

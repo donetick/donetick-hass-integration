@@ -22,7 +22,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
 
-from .const import DOMAIN, CONF_URL, CONF_TOKEN, CONF_SHOW_DUE_IN, CONF_SHOW_NO_DUE_DATE, CONF_CREATE_UNIFIED_LIST, CONF_CREATE_PROJECT_LISTS, CONF_CREATE_ASSIGNEE_LISTS, CONF_USER_MAPPING
+from .const import DOMAIN, CONF_URL, CONF_TOKEN, CONF_SHOW_DUE_IN, CONF_SHOW_NO_DUE_DATE, CONF_SHOW_AWAITING_TRIGGER, CONF_CREATE_UNIFIED_LIST, CONF_CREATE_PROJECT_LISTS, CONF_CREATE_ASSIGNEE_LISTS, CONF_USER_MAPPING
 from .api import DonetickApiClient
 from .user_mapping import completion_user
 from .model import DonetickProject, DonetickTask, DonetickMember
@@ -295,6 +295,7 @@ class DonetickTodoListBase(CoordinatorEntity, TodoListEntity):
             self._config_entry.data[CONF_URL],
             self._config_entry.data[CONF_TOKEN],
             session,
+            include_awaiting_trigger=self._config_entry.data.get(CONF_SHOW_AWAITING_TRIGGER, False),
         )
         
         task_id = int(item.uid.split("--")[0])
