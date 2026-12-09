@@ -7,6 +7,8 @@ from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
 
+from .profile_photo import DonetickProfilePhotoView
+
 FRONTEND_DIR = Path(__file__).parent / "frontend"
 CARD_URL = "/donetick/donetick-user-todo-card.js"
 CARD_FILE = FRONTEND_DIR / "donetick-user-todo-card.js"
@@ -51,6 +53,7 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
                 StaticPathConfig(CREATE_EDITOR_URL, str(CREATE_EDITOR_FILE), False),
             ]
         )
+        hass.http.register_view(DonetickProfilePhotoView())
         add_extra_js_url(hass, f"{CARD_URL}?v={card_version}")
         add_extra_js_url(hass, f"{ACTION_URL}?v={action_version}")
         add_extra_js_url(hass, f"{REWARDS_URL}?v={rewards_version}")

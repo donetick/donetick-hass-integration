@@ -181,7 +181,7 @@ assert.equal(form.schema[0].expanded,true);assert.equal(form.schema[1].expanded,
 assert.deepEqual(form.schema[1].schema.map(field=>field.name),['labels','display_filters','upcoming_days','sort_by']);
 assert.equal(editorFields().some(field=>field.name==='actions'),false);
 update({task_view:'completed'});
-assert.deepEqual(form.schema.map(field=>field.name),['basics','filters','completed_options']);
+assert.deepEqual(form.schema.map(field=>field.name),['basics','filters','completed_options','appearance']);
 assert.ok(editorFields().find(field=>field.name==='labels'));
 assert.equal(editorFields().some(field=>['sort_by','include_anyone','show_complete','appearance_preset'].includes(field.name)),false);
 update({completed_filter:'matching'});
@@ -277,3 +277,21 @@ assert.equal(form.schema.find(field=>field.name==='appearance').schema.some(fiel
 assert.ok(editorFields().find(field=>field.name==='appearance').schema.some(field=>field.type==='grid'));
 assert.deepEqual(latest.labels,['saved']);
 console.log('Stable shared filters, separated details/actions, and complete label choices passed');
+
+
+assert.equal(form.data.use_profile_picture, true);
+assert.equal(form.computeLabel({name:'use_profile_picture'}), 'Use profile picture if available');
+const photoToggle = () => editorFields().find(field=>field.name==='appearance').schema
+  .find(field=>field.name==='use_profile_picture').selector.boolean;
+assert.ok(photoToggle());
+assert.equal(form.data.profile_picture_only, false);
+assert.equal(form.computeLabel({name:'profile_picture_only'}), 'Profile pictures only');
+update({profile_picture_only:true});
+assert.equal(latest.profile_picture_only, true);
+update({use_profile_picture:false, task_view:'completed'});
+assert.equal(latest.use_profile_picture, false);
+assert.ok(photoToggle());
+assert.equal(editorFields().some(field=>field.name==='profile_picture_only'), false);
+update({use_profile_picture:true});
+assert.equal(form.data.profile_picture_only, true);
+assert.ok(editorFields().find(field=>field.name==='profile_picture_only').selector.boolean);
