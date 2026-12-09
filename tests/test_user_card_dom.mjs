@@ -79,6 +79,15 @@ card.setConfig({entity:'todo.all',user_id:1,labels:['maintenance','household'],l
 assert.equal(root.querySelectorAll('.row').length,0);
 assert.match(root.querySelector('.empty').textContent,/maintenance AND household/);
 assert.throws(()=>card.setConfig({entity:'todo.all',user_id:1,label_match:'unknown'}),/label matching/);
+
+card.setConfig({entity:'todo.all',user_id:1,labels:['maintenance','household'],exclude_labels:['technical']});
+assert.equal(root.querySelectorAll('.row').length,1);
+assert.doesNotMatch(root.querySelector('.name').textContent,/Weekly/);
+card.setConfig({entity:'todo.all',user_id:1,labels:['maintenance'],exclude_labels:['technical']});
+assert.equal(root.querySelectorAll('.row').length,0);
+assert.match(root.querySelector('.empty').textContent,/Excluded labels: technical/);
+assert.throws(()=>card.setConfig({entity:'todo.all',exclude_labels:'technical'}),/list of label names/);
+assert.throws(()=>card.setConfig({entity:'todo.all',exclude_label_match:'unknown'}),/label matching/);
 card.setConfig({entity:'todo.all',user_id:1,labels:[]});
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 assert.equal(root.querySelectorAll('.task-labels').length,0);
