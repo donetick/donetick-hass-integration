@@ -97,3 +97,152 @@ assert.deepEqual([...askRoot.querySelectorAll('.panel-members button')].map(butt
 askRoot.querySelector('.panel-members button').click();
 assert.deepEqual(calls.pop()[2],{task_id:3,config_entry_id:'entry',completed_by:3});
 console.log('Asking who did the work also starts from the circle');
+
+
+await new Promise(resolve=>setTimeout(resolve,1050));
+asking.remove();
+const attributes = hass.states['todo.all'].attributes;
+const remotePhoto = 'https://photos.example.test/jasmin.jpg';
+attributes.circle_members[2].image = remotePhoto;
+attributes.circle_members[0].image = 'profiles/1/casey.png';
+const fetched = [];
+hass.connection = {};
+hass.fetchWithAuth = async url => {
+  fetched.push(url);
+  return {ok:true, blob:async () => new window.Blob(['profile'], {type:'image/png'})};
+};
+globalThis.FileReader = window.FileReader;
+
+// Drive image load events without a network or an image decoder in the DOM test.
+const images = [];
+Object.defineProperty(window.HTMLImageElement.prototype, 'src', {
+  set(source) { images.push({photo:this, source}); },
+  configurable:true,
+});
+card.setConfig(base);
+await window.happyDOM.waitUntilComplete();
+await tick();
+assert.deepEqual(fetched, ['/api/donetick/profile-photo/entry/1?image=profiles%2F1%2Fcasey.png']);
+const local = images.find(image => image.source.startsWith('data:image/png;base64,'));
+const remote = images.find(image => image.source === remotePhoto);
+assert.ok(local);
+assert.ok(remote);
+assert.deepEqual(circles().map(circle => circle.textContent), ['C', '', 'Ja']);
+local.photo.dispatchEvent(new window.Event('load'));
+remote.photo.dispatchEvent(new window.Event('error'));
+assert.equal(circles()[0].querySelector('img'), local.photo);
+assert.equal(local.photo.alt, '');
+assert.equal(circles()[0].getAttribute('aria-label'), 'Complete: Weekly');
+assert.equal(circles()[1].querySelector('img'), null);
+assert.equal(circles()[2].textContent, 'Ja');
+
+const otherCard = document.createElement('donetick-user-todo-card');
+otherCard.setConfig(base);
+otherCard.hass = {...hass};
+document.body.append(otherCard);
+card.hass = hass;
+await tick();
+assert.equal(fetched.length, 1, 'Renders and cards sharing the HA connection reuse the photo');
+otherCard.remove();
+
+attributes.circle_members[0].image = 'profiles/1/new.png';
+hass.fetchWithAuth = async url => { fetched.push(url); return {ok:false}; };
+card.hass = hass;
+await tick();
+assert.equal(fetched.at(-1), '/api/donetick/profile-photo/entry/1?image=profiles%2F1%2Fnew.png');
+assert.equal(circles()[0].textContent, 'C');
+console.log('Local and remote profile photos use initials while loading or on failure');
+
+
+attributes.circle_members[0].image = 'https://photos.example.test/casey.png';
+attributes.completed_tasks = [
+  {uid:'done--1',task_id:10,name:'Done',completed_by:3,completed_at:new Date().toISOString()}
+];
+const loadPhotos = async () => {
+  await tick();
+  for (const {photo} of images.splice(0)) photo.dispatchEvent(new window.Event('load'));
+};
+const withPicker = {...base, show_complete_as:true, task_view:'both'};
+card.setConfig(withPicker);
+root.querySelector('[aria-label="Complete as: Shared"]').click();
+await loadPhotos();
+const photoChips = [...root.querySelectorAll('.panel-members button')];
+assert.deepEqual(photoChips.map(chip => chip.textContent), ['Casey', 'Jamie', 'Jasmin']);
+assert.deepEqual(photoChips.map(chip => !!chip.querySelector('.profile-photo')), [true, false, true]);
+assert.ok(root.querySelector('.assignee .profile-photo'));
+assert.ok(root.querySelector('.history-row .profile-photo'));
+
+card.setConfig({...withPicker, complete_as_picker:'dropdown'});
+const performer = root.querySelector('select[data-field="performer"]');
+await loadPhotos();
+assert.ok(root.querySelector('.member-preview .profile-photo'));
+performer.value = '2';
+performer.dispatchEvent(new window.Event('change'));
+await loadPhotos();
+assert.equal(root.querySelector('.member-preview .profile-photo'), null);
+performer.value = '3';
+performer.dispatchEvent(new window.Event('change'));
+await loadPhotos();
+assert.ok(root.querySelector('.member-preview .profile-photo'));
+
+root.querySelector('[aria-label="Reassign: Weekly"]').click();
+await loadPhotos();
+assert.ok(root.querySelector('.member-preview .profile-photo'));
+const assigneeSelect = root.querySelector('select[data-field="assignee"]');
+assigneeSelect.selectedIndex = 0;
+assigneeSelect.dispatchEvent(new window.Event('change'));
+await loadPhotos();
+assert.equal(root.querySelector('.member-preview .profile-photo'), null);
+
+const photoOnly = {...withPicker, profile_picture_only:true};
+card.setConfig(photoOnly);
+root.querySelector('[aria-label="Complete as: Shared"]').click();
+await loadPhotos();
+assert.ok(root.querySelector('ha-card[data-profile-picture-only]'));
+const chip = name => [...root.querySelectorAll('.panel-members button')].find(button => button.textContent === name);
+assert.ok(chip('Casey').querySelector('.profile-photo + .profile-name'));
+assert.equal(chip('Casey').getAttribute('aria-label'), 'Complete as Casey');
+assert.equal(chip('Jamie').querySelector('.profile-photo'), null);
+assert.ok(chip('Jamie').querySelector('.profile-name'));
+assert.ok(root.querySelector('.assignee .profile-photo + .profile-name'));
+assert.ok(root.querySelector('.history-row .profile-photo + .profile-name'));
+
+card.setConfig({...photoOnly, complete_as_picker:'dropdown'});
+const iconPicker = root.querySelector('.member-select select[data-field="performer"]');
+await loadPhotos();
+assert.ok(root.querySelector('.member-select img.profile-photo'));
+assert.ok([...iconPicker.options].find(option => option.textContent === 'Jamie'));
+iconPicker.value = '2';
+iconPicker.dispatchEvent(new window.Event('change'));
+await loadPhotos();
+assert.equal(root.querySelector('.member-select img.profile-photo'), null);
+assert.equal(iconPicker.selectedOptions[0].textContent, 'Jamie');
+
+root.querySelector('[aria-label="Complete as: Shared"]').click();
+card.setConfig({...photoOnly, use_profile_picture:false});
+root.querySelector('[aria-label="Complete as: Shared"]').click();
+await tick();
+assert.equal(images.length, 0);
+assert.equal(root.querySelector('ha-card[data-profile-picture-only]'), null);
+assert.equal(root.querySelector('.profile-photo'), null);
+assert.equal(circles()[0].textContent, 'C');
+assert.equal(root.querySelector('.panel-members button').textContent, 'Casey');
+// The same fallback applies to names and pickers with photos enabled.
+delete attributes.circle_members[0].image;
+delete attributes.circle_members[2].image;
+card.setConfig({...withPicker, complete_as_picker:'dropdown'});
+root.querySelector('[aria-label="Complete as: Weekly"]').click();
+await loadPhotos();
+const selectedPerformer = root.querySelector('select[data-field="performer"]');
+assert.equal(selectedPerformer.selectedOptions[0].textContent, 'Casey');
+assert.equal(root.querySelector('.member-preview img'), null);
+root.querySelector('[aria-label="Reassign: Weekly"]').click();
+await loadPhotos();
+const selectedAssignee = root.querySelector('select[data-field="assignee"]');
+assert.equal(selectedAssignee.selectedOptions[0].textContent, 'Casey');
+assert.equal(root.querySelector('.member-preview img'), null);
+assert.equal(circles()[0].textContent, 'C');
+assert.match(root.querySelector('.assignee').textContent, /Casey/);
+assert.match(root.querySelector('.history-row .due').textContent, /Jasmin/);
+assert.equal(root.querySelector('.profile-photo'), null);
+console.log('Missing photos preserve initials and names across the card');

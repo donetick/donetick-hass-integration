@@ -21,6 +21,7 @@ class FrontendTests(unittest.IsolatedAsyncioTestCase):
         namespace = {"__file__": str(source), "asyncio": asyncio,
                      "sha256": sha256, "Path": Path, "HomeAssistant": object,
                      "StaticPathConfig": lambda *args: args,
+                     "DonetickProfilePhotoView": lambda: "profile_photo_view",
                      "add_extra_js_url": self.add_url}
         exec(compile(tree, str(source), "exec"), namespace)
         self.setup_frontend = namespace["async_setup_frontend"]
@@ -35,7 +36,8 @@ class FrontendTests(unittest.IsolatedAsyncioTestCase):
             return fn(*args)
 
         self.hass = SimpleNamespace(data={}, async_add_executor_job=executor,
-                                    http=SimpleNamespace(async_register_static_paths=AsyncMock()))
+                                    http=SimpleNamespace(async_register_static_paths=AsyncMock(),
+                                                         register_view=Mock()))
 
     async def test_concurrent_entries_and_reload_register_only_once(self):
         await asyncio.gather(self.setup_frontend(self.hass), self.setup_frontend(self.hass))
@@ -46,6 +48,7 @@ class FrontendTests(unittest.IsolatedAsyncioTestCase):
             ("/donetick/donetick-rewards-card.js", str(self.rewards_file), False),
             ("/donetick/donetick-create-task-card.js", str(self.create_card_file), False),
             ("/donetick/donetick-create-task-editor.js", str(self.create_editor_file), False)])
+        self.hass.http.register_view.assert_called_once_with("profile_photo_view")
         version = sha256(self.card_file.read_bytes()).hexdigest()[:12]
         action_version = sha256(self.action_file.read_bytes()).hexdigest()[:12]
         rewards_version = sha256(self.rewards_file.read_bytes()).hexdigest()[:12]

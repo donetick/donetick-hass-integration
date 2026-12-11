@@ -167,7 +167,9 @@ dashboard or interrupting other completions. Errors for different tasks remain
 visible independently. Duplicate in-flight actions on the same task are rejected;
 scheduled completions also check that the occurrence's due date has not changed.
 
-**Complete tasks with** offers a checkbox (default), an initials circle, or a button: `complete_control: checkbox`, `initials`, or `button`. The initials circle completes for the assignee; Anyone shows an empty circle. Initials use one letter, or two when needed to distinguish circle members.
+**Use profile picture if available** is on by default. It shows Donetick profile photos on the initials circle, alongside the full names in Complete as chips, beside the selected person in the Complete as and Reassign dropdowns, and next to visible assignee and completion-history names. When a photo is missing or fails to load, the initials button shows initials and the member pickers and labels show names. Set `use_profile_picture: false` under **Appearance** or in YAML to hide photos on that card. Turn on **Profile pictures only** (`profile_picture_only: true`) to hide visible names where a photo is shown. Dropdown options and screen-reader labels still include names.
+
+**Complete tasks with** offers a checkbox (default), an initials circle, or a button: `complete_control: checkbox`, `initials`, or `button`. The initials circle shows the assignee’s Donetick profile photo when available, with initials as a fallback. Anyone shows an empty circle. Initials use one letter, or two when needed to distinguish circle members.
 
 **Skip occurrence** advances a recurring task using Donetick's schedule, keeps its assignee, and records the skip. It is hidden for tasks without a recurring schedule and asks for confirmation before advancing. YAML actions: `donetick.postpone_task` to skip and `donetick.complete_assigned_task` to complete.
 
