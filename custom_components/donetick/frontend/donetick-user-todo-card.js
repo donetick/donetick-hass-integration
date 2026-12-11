@@ -39,14 +39,14 @@ export function completedTasks(state, userId, now = new Date(), config = {}) {
   const days = Number(config.completed_days ?? 1);
   const since = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1);
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const displayFilter = config.completed_filter === 'matching' ? config.display_filters ?? config.display_filter : DATE_FILTER_ALL;
   const tasks = (state?.attributes?.completed_tasks || []).filter(task => {
     const completed = new Date(task.completed_at);
-    const matchesDate = userTasks({attributes:{tasks:[task]}}, USER_SCOPE_ALL,
-      config.completed_filter === 'matching' ? config.display_filters ?? config.display_filter : DATE_FILTER_ALL,
-      now, config.upcoming_days, 'due_date', undefined, config.include_overdue, config.labels, config.label_match).length > 0;
-    return completed >= since && completed <= now && completed < tomorrow && matchesDate
+    return completed >= since && completed <= now && completed < tomorrow
       && (anyoneOnly ? task.assigned_to == null : owner === USER_SCOPE_ALL || task.completed_by === Number(owner));
-  }).sort((a,b) => Date.parse(b.completed_at) - Date.parse(a.completed_at));
+  }).filter(taskLabelFilter(config))
+    .filter(taskDateFilter(displayFilter, now, config.upcoming_days, config.include_overdue))
+    .sort((a,b) => Date.parse(b.completed_at) - Date.parse(a.completed_at));
   const limit = Number(config.completed_limit ?? 0);
   return limit > 0 ? tasks.slice(0, limit) : tasks;
 }
@@ -66,6 +66,21 @@ export function taskLabels(value) {
   return [...new Set(labels.map(label => typeof label === 'string' ? label : label?.name)
     .filter(name => typeof name === 'string' && name.trim()).map(name => name.trim()))];
 }
+function matchesLabelSelection(names, selected, mode) {
+  const hasLabel = label => names.includes(label);
+  return mode === LABEL_MATCH_ALL ? selected.every(hasLabel) : selected.some(hasLabel);
+}
+
+function taskLabelFilter({labels = [], label_match = LABEL_MATCH_ANY,
+  exclude_labels = [], exclude_label_match = LABEL_MATCH_ANY} = {}) {
+  if (!labels.length && !exclude_labels.length) return () => true;
+  return task => {
+    const names = taskLabels(task.labels);
+    return (!labels.length || matchesLabelSelection(names, labels, label_match))
+      && (!exclude_labels.length || !matchesLabelSelection(names, exclude_labels, exclude_label_match));
+  };
+}
+
 export function labelColors(value, name) {
   const label = Array.isArray(value) ? value.find(label => typeof label?.name === 'string' && label.name.trim() === name
     && typeof label.color === 'string' && HEX_COLOR_PATTERN.test(label.color)) : null;
@@ -89,41 +104,41 @@ function selectedUser(state, userId) {
   if (userId === USER_SCOPE_ANYONE) return USER_SCOPE_ANYONE;
   return state?.attributes.donetick_user_id ?? userId ?? USER_SCOPE_ALL;
 }
-export function userTasks(state, userId, displayFilter = DATE_FILTER_ALL, now = new Date(), upcomingDays = 7, sortBy = 'due_date', language, includeOverdue = false, labels = [], labelMatch = LABEL_MATCH_ANY, includeAnyone = false, anyoneOnly = false) {
-  if (typeof labels === 'boolean') { includeAnyone = labels; labels = []; }
+function taskDateFilter(displayFilter = DATE_FILTER_ALL, now, upcomingDays, includeOverdue = false) {
+  if (displayFilter === DATE_FILTER_ALL) return () => true;
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   const limit = upcomingDayLimit(upcomingDays);
   const upcomingEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + limit + 1);
+  return task => {
+    if (Array.isArray(displayFilter)) {
+      if (!displayFilter.length) return true;
+      if (!task.next_due_date) return displayFilter.includes('undated');
+      const value = task.next_due_date;
+      const due = new Date(ISO_DATE_ONLY_PATTERN.test(value) ? `${value}T00:00:00` : value);
+      return (displayFilter.includes('overdue') && isOverdue(value, now))
+        || (displayFilter.includes('today') && due >= today && due < tomorrow)
+        || (displayFilter.includes('future') && due >= tomorrow && (limit === 0 || due < upcomingEnd));
+    }
+    if (displayFilter === 'overdue') return isOverdue(task.next_due_date, now);
+    if (!task.next_due_date) return false;
+    const value = task.next_due_date;
+    const due = new Date(ISO_DATE_ONLY_PATTERN.test(value) ? `${value}T00:00:00` : value);
+    if (displayFilter === 'today') return due >= today && due < tomorrow;
+    if (displayFilter !== 'upcoming' || isNaN(due)) return false;
+    if (isOverdue(value, now)) return includeOverdue;
+    return due >= today && (limit === 0 || due < upcomingEnd);
+  };
+}
+
+export function userTasks(state, userId, displayFilter = DATE_FILTER_ALL, now = new Date(), upcomingDays = 7, sortBy = 'due_date', language, includeOverdue = false, labels = [], labelMatch = LABEL_MATCH_ANY, includeAnyone = false, anyoneOnly = false, options = {}) {
+  if (typeof labels === 'boolean') { includeAnyone = labels; labels = []; }
   userId = selectedUser(state, userId);
   const tasks = [...(state?.attributes?.tasks || []), ...((userId !== USER_SCOPE_ALL && (includeAnyone || anyoneOnly)) ? state?.attributes?.anyone_tasks || [] : [])];
   return tasks.filter(task => anyoneOnly || userId === USER_SCOPE_ANYONE ? task.assigned_to == null
     : userId === USER_SCOPE_ALL || task.assigned_to === Number(userId) || (includeAnyone && task.assigned_to == null))
-    .filter(task => {
-      if (!labels.length) return true;
-      const names = taskLabels(task.labels);
-      return labelMatch === LABEL_MATCH_ALL ? labels.every(label => names.includes(label)) : labels.some(label => names.includes(label));
-    })
-    .filter(task => {
-      if (Array.isArray(displayFilter)) {
-        if (!displayFilter.length) return true;
-        if (!task.next_due_date) return displayFilter.includes('undated');
-        const value = task.next_due_date;
-        const due = new Date(ISO_DATE_ONLY_PATTERN.test(value) ? `${value}T00:00:00` : value);
-        return (displayFilter.includes('overdue') && isOverdue(value, now))
-          || (displayFilter.includes('today') && due >= today && due < tomorrow)
-          || (displayFilter.includes('future') && due >= tomorrow && (limit === 0 || due < upcomingEnd));
-      }
-      if (displayFilter === DATE_FILTER_ALL) return true;
-      if (displayFilter === 'overdue') return isOverdue(task.next_due_date, now);
-      if (!task.next_due_date) return false;
-      const value = task.next_due_date;
-      const due = new Date(ISO_DATE_ONLY_PATTERN.test(value) ? `${value}T00:00:00` : value);
-      if (displayFilter === 'today') return due >= today && due < tomorrow;
-      if (displayFilter !== 'upcoming' || isNaN(due)) return false;
-      if (isOverdue(value, now)) return includeOverdue;
-      return due >= today && (limit === 0 || due < upcomingEnd);
-    })
+    .filter(taskLabelFilter({...options, labels, label_match:labelMatch}))
+    .filter(taskDateFilter(displayFilter, now, upcomingDays, includeOverdue))
     .sort((a, b) => compareTasks(a, b, sortBy, language));
 }
 export function dueText(value, language, now = new Date(), timeFormat, display = 'date') {
@@ -174,7 +189,9 @@ export function emptyMessage(config, userName) {
   }
   const scope = config.anyone_only || config.user_id === USER_SCOPE_ANYONE ? 'No tasks assigned to Anyone'
     : config.user_id === USER_SCOPE_ALL ? 'No tasks for all users' : `No tasks for ${userName}${config.include_anyone ? ' or Anyone' : ''}`;
-  return `${scope} · Filter: ${filter}${config.labels?.length ? ` · Labels: ${config.labels.join(config.label_match === LABEL_MATCH_ALL ? ' AND ' : ', ')}` : ''}`;
+  const labelText = (title, names, mode) => names?.length
+    ? ` · ${title}: ${names.join(mode === LABEL_MATCH_ALL ? ' AND ' : ', ')}` : '';
+  return `${scope} · Filter: ${filter}${labelText('Labels', config.labels, config.label_match)}${labelText('Excluded labels', config.exclude_labels, config.exclude_label_match)}`;
 }
 export function actionData(state, task) {
   const data = {task_id: task.task_id, config_entry_id: state.attributes.config_entry_id};
@@ -371,8 +388,12 @@ class DonetickUserTodoCard extends HTMLElement {
     if (config.user_id !== undefined && ![USER_SCOPE_ALL,USER_SCOPE_ANYONE].includes(config.user_id) && (!Number.isInteger(Number(config.user_id)) || Number(config.user_id) < 1)) throw new Error('Choose a Donetick user');
     if (config.display_filter && ![DATE_FILTER_ALL,'overdue','today','upcoming'].includes(config.display_filter)) throw new Error('Choose a valid display filter');
     if (config.display_filters !== undefined && (!Array.isArray(config.display_filters) || config.display_filters.some(filter=>!['overdue','today','future','undated'].includes(filter)))) throw new Error('Choose valid task date groups');
-    if (config.labels !== undefined && (!Array.isArray(config.labels) || config.labels.some(label => typeof label !== 'string' || !label.trim()))) throw new Error('Labels must be a list of label names');
-    if (config.label_match !== undefined && ![LABEL_MATCH_ANY,LABEL_MATCH_ALL].includes(config.label_match)) throw new Error('Choose any or all for label matching');
+    for (const names of [config.labels, config.exclude_labels]) {
+      if (names !== undefined && (!Array.isArray(names) || names.some(label => typeof label !== 'string' || !label.trim()))) throw new Error('Labels must be a list of label names');
+    }
+    for (const mode of [config.label_match, config.exclude_label_match]) {
+      if (mode !== undefined && ![LABEL_MATCH_ANY,LABEL_MATCH_ALL].includes(mode)) throw new Error('Choose any or all for label matching');
+    }
     if (config.sort_by && !['due_date','priority','name'].includes(config.sort_by)) throw new Error('Choose a valid sort order');
     if (config.due_display && !['date','relative','both'].includes(config.due_display)) throw new Error('Choose a valid due date display');
     if (config.row_spacing !== undefined && !['auto','compact','comfortable'].includes(config.row_spacing)) throw new Error('Choose valid task spacing');
@@ -385,7 +406,7 @@ class DonetickUserTodoCard extends HTMLElement {
     if (config.complete_control !== undefined && !['checkbox','initials','button'].includes(config.complete_control)) throw new Error('Choose a valid completion control');
     if (config.upcoming_days !== undefined && (!Number.isInteger(Number(config.upcoming_days)) || Number(config.upcoming_days) < 0 || Number(config.upcoming_days) > 365)) throw new Error('Days ahead must be a whole number from 0 to 365');
     this._config = {task_view:'both', completed_days:1, completed_filter:COMPLETED_FILTER_ALL, completed_limit:0, row_spacing:'auto', display_filter:DATE_FILTER_ALL, sort_by:'due_date', button_style: 'text', button_size: 'compact', button_shape: 'rounded',
-      button_content: 'icon', optimistic_completion:false, completion_strikethrough:true, complete_control: 'checkbox', use_profile_picture:true, profile_picture_only:false, credit_completion: 'assignee', complete_as_picker: 'chips', include_overdue:true, include_anyone:false, due_display:'date', show_labels:false, show_points:false, show_recurrence:false, use_label_colors:false, show_assignee:true, show_complete:true, show_complete_as:false, show_postpone:true, show_due_date:true, show_reassign:true, allow_any_assignee:false, ...normalizedConfig, completed_days:config.completed_days ?? 1, completed_limit:config.completed_limit ?? 0, labels:taskLabels(config.labels), user_id: legacyAnyoneOnly ? USER_SCOPE_ANYONE : config.user_id === undefined || [USER_SCOPE_ALL,USER_SCOPE_ANYONE].includes(config.user_id) ? (config.user_id ?? USER_SCOPE_ALL) : Number(config.user_id), upcoming_days:upcomingDayLimit(config.upcoming_days)};
+      button_content: 'icon', optimistic_completion:false, completion_strikethrough:true, use_profile_picture:true, profile_picture_only:false, complete_control: 'checkbox', credit_completion: 'assignee', complete_as_picker: 'chips', include_overdue:true, include_anyone:false, due_display:'date', show_labels:false, show_points:false, show_recurrence:false, use_label_colors:false, show_assignee:true, show_complete:true, show_complete_as:false, show_postpone:true, show_due_date:true, show_reassign:true, allow_any_assignee:false, ...normalizedConfig, completed_days:config.completed_days ?? 1, completed_limit:config.completed_limit ?? 0, labels:taskLabels(config.labels), exclude_labels:taskLabels(config.exclude_labels), user_id: legacyAnyoneOnly ? USER_SCOPE_ANYONE : config.user_id === undefined || [USER_SCOPE_ALL,USER_SCOPE_ANYONE].includes(config.user_id) ? (config.user_id ?? USER_SCOPE_ALL) : Number(config.user_id), upcoming_days:upcomingDayLimit(config.upcoming_days)};
     if (this._panel && this._panel.kind !== 'details' && !(this._panel.kind === 'performer' ? this.offersCompleteAs()
       : this._config[{skip:'show_postpone',date:'show_due_date',assign:'show_reassign'}[this._panel.kind]])) this._panel = null;
     this._configInputSignature = signature;
@@ -422,7 +443,7 @@ class DonetickUserTodoCard extends HTMLElement {
     }
   }
   filteredTasks(state, includeAccepted = false) {
-    return userTasks(state, this._config?.user_id, this._config?.display_filters ?? this._config?.display_filter, new Date(), this._config?.upcoming_days, this._config?.sort_by, this._hass?.locale?.language, this._config?.include_overdue, this._config?.labels, this._config?.label_match, this._config?.include_anyone, this._config?.anyone_only)
+    return userTasks(state, this._config?.user_id, this._config?.display_filters ?? this._config?.display_filter, new Date(), this._config?.upcoming_days, this._config?.sort_by, this._hass?.locale?.language, this._config?.include_overdue, this._config?.labels, this._config?.label_match, this._config?.include_anyone, this._config?.anyone_only, this._config)
       .filter(task => includeAccepted || (!sameOccurrence(this._awaitingCompletions.get(task.task_id), task)
         && !(this._config.optimistic_completion && isOneTimeTask(task) && sameOccurrence(this._completed.get(task.task_id), task))));
   }
@@ -852,7 +873,12 @@ class DonetickUserTodoCard extends HTMLElement {
       const history = completedTasks(state, this._config.user_id, new Date(), this._config);
       const period = Number(this._config.completed_days) === 1 ? 'today' : `in the last ${this._config.completed_days} days`;
       addText(card, 'h3', `Completed ${period} · ${history.length}`, 'history-heading');
-      if (!history.length) addText(card, 'p', this._config.completed_filter === 'matching' ? `No completed tasks ${period} match the task date filter` : `No tasks completed ${period}`, 'empty');
+      if (!history.length) {
+        const message = this._config.labels.length || this._config.exclude_labels.length
+          ? `No completed tasks ${period} match the task filters`
+          : this._config.completed_filter === 'matching' ? `No completed tasks ${period} match the task date filter` : `No tasks completed ${period}`;
+        addText(card, 'p', message, 'empty');
+      }
       for (const task of history) {
         const row = document.createElement('div'); row.className = 'row completed history-row'; row.dataset.uid = task.uid; card.append(row);
         const check = document.createElement('ha-icon'); check.className = 'history-check'; check.setAttribute('icon','mdi:check-circle-outline'); check.setAttribute('aria-label','Completed'); row.append(check);
@@ -1058,7 +1084,7 @@ const EDITOR_DEFAULTS = {
   completed_days:1, completed_filter:COMPLETED_FILTER_ALL, completed_limit:0,
   row_spacing:'auto',
   optimistic_completion:false, completion_strikethrough:true, use_profile_picture:true, profile_picture_only:false, credit_completion:'assignee', complete_as_picker:'chips',
-  display_filters:[], label_match:LABEL_MATCH_ANY, sort_by:'due_date', upcoming_days:7, include_anyone:false, due_display:'date', show_labels:false, show_points:false, show_recurrence:false, use_label_colors:false, show_assignee:true, show_complete:true, show_complete_as:false, show_postpone:true, show_due_date:true, show_reassign:true, allow_any_assignee:false, complete_control:'checkbox', button_style:'text', button_size:'compact',
+  display_filters:[], label_match:LABEL_MATCH_ANY, exclude_label_match:LABEL_MATCH_ANY, sort_by:'due_date', upcoming_days:7, include_anyone:false, due_display:'date', show_labels:false, show_points:false, show_recurrence:false, use_label_colors:false, show_assignee:true, show_complete:true, show_complete_as:false, show_postpone:true, show_due_date:true, show_reassign:true, allow_any_assignee:false, complete_control:'checkbox', button_style:'text', button_size:'compact',
   button_shape:'rounded', button_content:'icon', complete_label:'Complete', postpone_label:'Skip occurrence',
   due_date_label:'Change due date', complete_icon:'mdi:check', postpone_icon:'mdi:calendar-arrow-right',
   due_date_icon:'mdi:calendar-edit', reassign_label:'Reassign', reassign_icon:'mdi:account-switch-outline', complete_as_label:'Complete as', complete_as_icon:'mdi:account-check-outline',
@@ -1080,8 +1106,10 @@ const EDITOR_HELP = {
   show_points:'Show a small points badge beside the task name. Tasks without points omit the badge.',
   show_recurrence:'Show the recurrence on its own muted line, including the unit for interval schedules.',
   row_spacing:'Auto adds space to tasks with visible labels. Compact keeps all rows tight; Comfortable adds space to every task.',
-  labels:'Filter by selected labels. Leave empty for all labels. Choices come from this list’s tasks; set the integration’s task window to 0 to include distant tasks.',
-  label_match:'Any (OR) matches at least one selected label. All (AND) requires every selected label. User and date filters still apply.',
+  labels:'Filter by selected labels. An empty selection adds no restriction. Choices come from this list’s tasks; set the integration’s task window to 0 to include distant tasks.',
+  exclude_labels:'Hide tasks with matching labels. This also applies to completed tasks.',
+  label_match:'Any (OR) includes tasks with at least one selected label. All (AND) requires every selected label.',
+  exclude_label_match:'Any (OR) hides tasks with at least one selected label. All (AND) hides tasks only when every selected label is present.',
   show_labels:'Show small label chips below each task’s due date. Long names wrap within the task column.',
   use_label_colors:'Use each label’s Donetick background color and matching readable text. Labels without a valid color keep the neutral style.',
   entity:'Choose All Tasks to make tasks for every circle user available.',
@@ -1247,7 +1275,7 @@ class DonetickUserTodoEditor extends HTMLElement {
       this.shadowRoot.innerHTML='<style>:host{display:block}ha-form{display:block}ha-alert{display:block;margin-bottom:16px}ha-alert[hidden]{display:none}</style>';
       this._warning=document.createElement('ha-alert');this._warning.setAttribute('alert-type','info');this.shadowRoot.append(this._warning);
       this._form=document.createElement('ha-form');this.shadowRoot.append(this._form);
-      this._form.computeLabel=schema=>schema.title || {row_spacing:'Task spacing',show_labels:'Show labels',use_label_colors:'Use Donetick label colors',label_match:'Match labels',labels:'Labels',sort_by:'Sort tasks by',show_assignee:'Show assigned user',show_complete:'Complete task',show_postpone:'Skip occurrence',show_due_date:'Change due date',show_reassign:'Reassign task',show_complete_as:'Complete as'}[schema.name] || EDITOR_LABELS[schema.name] || schema.name;
+      this._form.computeLabel=schema=>schema.title || {row_spacing:'Task spacing',show_labels:'Show labels',use_label_colors:'Use Donetick label colors',label_match:'Match included labels',labels:'Include labels',exclude_label_match:'Match excluded labels',exclude_labels:'Exclude labels',sort_by:'Sort tasks by',show_assignee:'Show assigned user',show_complete:'Complete task',show_postpone:'Skip occurrence',show_due_date:'Change due date',show_reassign:'Reassign task',show_complete_as:'Complete as'}[schema.name] || EDITOR_LABELS[schema.name] || schema.name;
       this._form.computeHelper=schema=>EDITOR_HELP[schema.name] || (schema.name.endsWith('_color') ? 'Theme color. Used for the icon/text, or the background of filled buttons.' : schema.name.endsWith('_icon') ? 'Choose an icon using HA’s searchable icon picker.' : schema.name.endsWith('_label') ? 'Also used in tooltips and accessibility labels, even with icons only.' : undefined);
       this._form.addEventListener('value-changed',event=>this.formChanged(event));
     }
@@ -1288,7 +1316,7 @@ class DonetickUserTodoEditor extends HTMLElement {
     const filters=dateFilters(this._config);
     // Keep selected names available when no current task has that label.
     const attributes=this._hass.states[this._config.entity]?.attributes || {};
-    const labels=[...new Set([...[...(attributes.tasks || []),...(attributes.anyone_tasks || []),...(attributes.completed_tasks || [])].flatMap(task=>taskLabels(task.labels)), ...taskLabels(this._config.labels)])]
+    const labels=[...new Set([...[...(attributes.tasks || []),...(attributes.anyone_tasks || []),...(attributes.completed_tasks || [])].flatMap(task=>taskLabels(task.labels)), ...taskLabels(this._config.labels),...taskLabels(this._config.exclude_labels)])]
       .sort((a,b)=>a.localeCompare(b,this._hass.locale?.language));
     this._warning.hidden=owner !== undefined || !!members.length;
     this._warning.textContent='Select a Donetick list with circle members to choose its users. The integration must be loaded.';
@@ -1304,10 +1332,12 @@ class DonetickUserTodoEditor extends HTMLElement {
     const hasPending = this._config.task_view !== 'completed';
     const hasCompleted = this._config.task_view !== 'pending';
     const matchesCompleted = hasCompleted && this._config.completed_filter === 'matching';
-    const labelFields = [
-      {name:'labels',selector:{select:{mode:'dropdown',multiple:true,options:labels.map(label=>({value:label,label}))}}},
-      ...(taskLabels(this._config.labels).length > 1 ? [select('label_match',[[LABEL_MATCH_ANY,'Any selected label (OR)'],[LABEL_MATCH_ALL,'All selected labels (AND)']])] : [])
-    ];
+    const labelOptions = labels.map(label=>({value:label,label}));
+    const labelFields = [['labels','label_match'],['exclude_labels','exclude_label_match']].flatMap(([names, match])=>[
+      {name:names,selector:{select:{mode:'dropdown',multiple:true,options:labelOptions}}},
+      ...(taskLabels(this._config[names]).length > 1
+        ? [select(match,[[LABEL_MATCH_ANY,'Any selected label (OR)'],[LABEL_MATCH_ALL,'All selected labels (AND)']])] : [])
+    ]);
     const actionGroup=(action,title)=>{
       const fields=[{name:`${action}_icon`,selector:{icon:{}}},{name:`${action}_label`,selector:{text:{}}},{name:`${action}_color`,selector:{ui_color:{default_color:'primary'}}}];
       fields.forEach((field,index)=>{EDITOR_LABELS[field.name]=`${title} · ${['Icon','Label','Color'][index]}`;});
@@ -1377,7 +1407,7 @@ class DonetickUserTodoEditor extends HTMLElement {
       this._form.schema=schema;
       this.scheduleLayoutRefresh();
     }
-    const formData={...EDITOR_DEFAULTS,...this._config,display_filters:filters,labels:taskLabels(this._config.labels),user_id:this._config.user_id === USER_SCOPE_ANYONE ? USER_SCOPE_ANYONE : String(owner ?? this._config.user_id ?? USER_SCOPE_ALL),appearance_preset:this.preset()};
+    const formData={...EDITOR_DEFAULTS,...this._config,display_filters:filters,labels:taskLabels(this._config.labels),exclude_labels:taskLabels(this._config.exclude_labels),user_id:this._config.user_id === USER_SCOPE_ANYONE ? USER_SCOPE_ANYONE : String(owner ?? this._config.user_id ?? USER_SCOPE_ALL),appearance_preset:this.preset()};
     const dataSignature=JSON.stringify(formData);
     if (this._form.hass !== this._hass) this._form.hass=this._hass;
     if (dataSignature !== this._formDataSignature) {

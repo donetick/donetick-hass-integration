@@ -83,7 +83,15 @@ The editor replaces the older **Include overdue tasks** setting. Existing `displ
 
 ### Labels and priority
 
-Choose labels to include only matching tasks. Names match exactly and combine with user and date filters. No selection shows every task, including unlabelled ones. With multiple labels, **Match labels** chooses **Any (OR)** or **All (AND)**; default is Any. Choices come from tasks in the selected list, and saved choices remain available if those labels temporarily disappear. YAML: `labels: [maintenance, technical]` and `label_match: any` or `all`.
+Under **Task filters**, use **Include labels** to require labels and **Exclude labels** to hide tasks with labels. You can use either rule or both. A task must pass both rules as well as the user and date filters. Names match exactly. With multiple labels, each rule can match **Any (OR)** or **All (AND)**, with Any as the default. An empty selection adds no restriction, and unlabelled tasks pass exclusion rules. These rules also apply to completed tasks. Choices come from tasks on the selected list, and saved labels stay available if they temporarily disappear.
+
+```yaml
+labels: [maintenance]
+exclude_labels: [seasonal, archived]
+exclude_label_match: any
+```
+
+This shows maintenance tasks that have neither seasonal nor archived labels. The existing `label_match` key controls the include rule.
 
 **Sort tasks by** supports earliest due date (default; undated last), priority (Urgent to Low, then unspecified), or name (in your HA language). Priority ties use due date. YAML: `sort_by: due_date`, `priority`, or `name`.
 

@@ -178,7 +178,7 @@ console.log('All action labels, icons and colors can be cleared and replaced acr
 editor.setConfig({entity:'todo.all',user_id:1,display_filters:['future'],sort_by:'priority',completed_days:3});
 assert.deepEqual(form.schema.map(field=>field.name),['basics','filters','completed_options','display_options','actions_options','appearance']);
 assert.equal(form.schema[0].expanded,true);assert.equal(form.schema[1].expanded,true);
-assert.deepEqual(form.schema[1].schema.map(field=>field.name),['labels','display_filters','upcoming_days','sort_by']);
+assert.deepEqual(form.schema[1].schema.map(field=>field.name),['labels','exclude_labels','display_filters','upcoming_days','sort_by']);
 assert.equal(editorFields().some(field=>field.name==='actions'),false);
 update({task_view:'completed'});
 assert.deepEqual(form.schema.map(field=>field.name),['basics','filters','completed_options','appearance']);
@@ -220,6 +220,23 @@ assert.equal(editorFields().some(field=>field.name==='label_match'),false);
 update({labels:['maintenance']});assert.equal(editorFields().some(field=>field.name==='label_match'),false);
 update({labels:['maintenance','technical']});assert.equal(form.data.label_match,'all');
 console.log('Multiple label selection, presets and missing-label preservation passed');
+
+const excludeSelector=()=>editorFields().find(field=>field.name==='exclude_labels').selector.select;
+assert.equal(form.computeLabel({name:'exclude_labels'}),'Exclude labels');
+assert.equal(excludeSelector().multiple,true);
+assert.deepEqual(form.data.exclude_labels,[]);
+assert.equal(editorFields().some(field=>field.name==='exclude_label_match'),false);
+update({exclude_labels:['archived','seasonal']});
+assert.deepEqual(latest.exclude_labels,['archived','seasonal']);
+assert.deepEqual(excludeSelector().options.map(option=>option.value),['archived','maintenance','seasonal','technical']);
+assert.equal(form.data.exclude_label_match,'any');
+assert.deepEqual(editorFields().find(field=>field.name==='exclude_label_match').selector.select.options.map(option=>option.value),['any','all']);
+update({exclude_label_match:'all',task_view:'completed'});
+assert.equal(latest.exclude_label_match,'all');
+assert.deepEqual(form.data.labels,['maintenance','technical']);
+assert.ok(excludeSelector().multiple);
+update({exclude_labels:[]});
+assert.equal(editorFields().some(field=>field.name==='exclude_label_match'),false);
 // Opening and editing unrelated settings preserves exact legacy date behavior.
 editor.setConfig({entity:'todo.all',user_id:1,display_filter:'upcoming',include_overdue:false});
 assert.deepEqual(form.data.display_filters,['today','future']);

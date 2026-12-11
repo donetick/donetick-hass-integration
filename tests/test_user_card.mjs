@@ -153,6 +153,19 @@ assert.deepEqual(userTasks(labelState,2,['future'],now,0,'due_date','en',false,[
 assert.match(emptyMessage({user_id:'all',labels:['maintenance','technical'],label_match:'all'}),/maintenance AND technical/);
 console.log('AND and OR label matching compose with user and date groups');
 
+const excludedIds = (exclude_labels, exclude_label_match, labels = [], user = 'all', dates = []) =>
+  userTasks(labelState, user, dates, now, 0, 'due_date', 'en', false, labels, 'any', false, false,
+    {exclude_labels, exclude_label_match}).map(task => task.task_id);
+assert.deepEqual(excludedIds(['technical', 'maintenance'], 'any'), [2, 5]);
+assert.deepEqual(excludedIds(['technical', 'maintenance'], 'all'), [2, 3, 4, 5]);
+assert.deepEqual(excludedIds(['technical'], undefined, ['maintenance']), [3]);
+assert.deepEqual(excludedIds(['technical'], undefined, ['maintenance'], 1), []);
+assert.deepEqual(excludedIds(['maintenance'], 'any', [], 1, ['future']), [4]);
+assert.deepEqual(excludedIds(['missing'], 'all'), excludedIds([], 'all'));
+assert.match(emptyMessage({user_id:'all', exclude_labels:['technical','maintenance'], exclude_label_match:'all'}),
+  /Excluded labels: technical AND maintenance/);
+console.log('Excluded labels compose with include, user and date rules');
+
 const circle=[{user_id:1,display_name:'Casey'},{user_id:2,display_name:'Ivy'},{user_id:3,display_name:'Jamie'},{user_id:4,display_name:'Jasmin'},{user_id:5,username:'avery'},{user_id:6}];
 assert.equal(memberInitials(circle[0],circle,'en'),'C');
 assert.equal(memberInitials(circle[1],circle,'en'),'I');

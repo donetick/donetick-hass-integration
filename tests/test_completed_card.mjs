@@ -45,6 +45,10 @@ assert.deepEqual(completedTasks(historyState,1,now,{completed_days:2,completed_f
 historyState.attributes.completed_tasks[0].labels=['maintenance'];
 assert.deepEqual(completedTasks(historyState,1,now,{completed_days:2,labels:['maintenance']}).map(t=>t.uid),['h1']);
 assert.deepEqual(completedTasks(historyState,1,now,{completed_days:2,completed_filter:'matching',display_filters:['undated'],labels:['maintenance']}).map(t=>t.uid),[]);
+
+assert.deepEqual(completedTasks(historyState,1,now,{completed_days:2,exclude_labels:['maintenance']}).map(t=>t.uid),['h2','h3']);
+assert.deepEqual(completedTasks(historyState,1,now,{completed_days:2,completed_limit:1,exclude_labels:['maintenance']}).map(t=>t.uid),['h2']);
+assert.deepEqual(completedTasks(historyState,1,now,{completed_days:2,completed_filter:'matching',display_filters:['today','undated'],exclude_labels:['maintenance']}).map(t=>t.uid),['h3']);
 for (const options of [{completed_days:0},{completed_days:8},{completed_days:1.5},{completed_limit:-1},{completed_limit:501},{completed_limit:true},{completed_filter:'bad'}]) {
   assert.throws(()=>card.setConfig({entity:'todo.all',user_id:'all',...options}));
 }
