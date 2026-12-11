@@ -49,11 +49,13 @@ def normalize_due_date(due_date: Optional[str]) -> Optional[str]:
 class DonetickApiClient:
     """API client for Donetick."""
 
-    def __init__(self, base_url: str, token: str, session: aiohttp.ClientSession) -> None:
+    def __init__(self, base_url: str, token: str, session: aiohttp.ClientSession,
+                 include_awaiting_trigger: bool = False) -> None:
         """Initialize the API client."""
         self._base_url = base_url.rstrip('/')
         self._token = token
         self._session = session
+        self._include_awaiting_trigger = include_awaiting_trigger
 
     def _headers(self) -> dict:
         """Return headers for Donetick API requests."""
@@ -105,7 +107,7 @@ class DonetickApiClient:
                     _LOGGER.error("Unexpected response format from Donetick API")
                     return []
                 
-                return [DonetickTask.from_json(task) for task in data]
+                tasks = [DonetickTask.from_json(task) for task in data]
                 
         except aiohttp.ClientError as err:
             _LOGGER.error("Error fetching tasks from Donetick: %s", err)
@@ -113,6 +115,40 @@ class DonetickApiClient:
         except (KeyError, ValueError, json.JSONDecodeError) as err:
             _LOGGER.error("Error parsing Donetick response: %s", err)
             return []
+        if self._include_awaiting_trigger:
+            tasks.extend(await self._async_get_awaiting_trigger_tasks())
+        return tasks
+
+    async def _async_get_awaiting_trigger_tasks(self) -> List[DonetickTask]:
+        """Get Thing-triggered tasks that Donetick archived until their trigger fires.
+
+        Donetick archives a trigger task after each completion, so the active
+        task list omits it until its Thing meets the trigger. The task can
+        still be completed early. A failure here leaves the active tasks intact.
+        """
+        try:
+            async with self._session.get(
+                f"{self._base_url}/api/v1/chores/archived",
+                headers=self._headers(),
+                timeout=API_TIMEOUT
+            ) as response:
+                response.raise_for_status()
+                data = await response.json()
+            chores = data.get("res") if isinstance(data, dict) else None
+            if not isinstance(chores, list):
+                _LOGGER.warning("Unexpected archived tasks response from Donetick API")
+                return []
+            tasks = [DonetickTask.from_json(chore) for chore in chores
+                     if isinstance(chore, dict) and chore.get("frequencyType") == "trigger"]
+        except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, ValueError, json.JSONDecodeError) as err:
+            _LOGGER.warning("Could not fetch Donetick tasks awaiting a trigger: %s", err)
+            return []
+        for task in tasks:
+            # Completing it early records the history and runs its completion
+            # actions; Donetick keeps it archived until the trigger fires.
+            task.is_active = True
+            task.awaiting_trigger = True
+        return tasks
 
     async def async_get_circle_members(self) -> List[DonetickMember]:
         """Get circle members from Donetick."""

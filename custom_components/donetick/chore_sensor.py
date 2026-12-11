@@ -145,6 +145,7 @@ class DonetickChoreSensor(CoordinatorEntity, SensorEntity):
             "priority": task.priority,
             "labels": task.labels,
             "is_active": task.is_active,
+            "awaiting_trigger": task.awaiting_trigger,
             "description": task.description,
         }
         return attrs

@@ -52,8 +52,9 @@ class CompletionHistoryTests(IsolatedAsyncioTestCase):
     async def test_native_list_update_sends_only_changed_descriptions(self):
         client = SimpleNamespace(async_update_task=AsyncMock())
         self.methods.update(async_get_clientsession=lambda hass: None,
-                            DonetickApiClient=lambda *args: client,
-                            CONF_URL="url", CONF_TOKEN="token")
+                            DonetickApiClient=lambda *args, **kwargs: client,
+                            CONF_URL="url", CONF_TOKEN="token",
+                            CONF_SHOW_AWAITING_TRIGGER="show_awaiting_trigger")
         entity = SimpleNamespace(
             hass=None,
             coordinator=SimpleNamespace(
