@@ -39,27 +39,20 @@ async def async_setup_entry(
     coordinator = config["coordinator"]
     client = config["client"]
 
+    if not config["circle_members"]:
+        try:
+            config["circle_members"] = await client.async_get_circle_members()
+        except Exception as err:
+            _LOGGER.error("Failed to get circle members: %s", err)
+
     entities = []
     
     # Create unified list if enabled (check options first, then data)
     create_unified = config_entry.options.get(CONF_CREATE_UNIFIED_LIST, config_entry.data.get(CONF_CREATE_UNIFIED_LIST, True))
     if create_unified:
         entity = DonetickAllTasksList(coordinator, config_entry)
-        entity._circle_members = []  # Will be set after we get members
         entities.append(entity)
     
-    # Get circle members for all entities (useful for custom cards)
-    circle_members = []
-    try:
-        circle_members = await client.async_get_circle_members()
-        _LOGGER.debug("Found %d circle members", len(circle_members))
-        
-        # Set circle members on unified entity if it exists
-        if entities and hasattr(entities[0], '_circle_members'):
-            entities[0]._circle_members = circle_members
-            
-    except Exception as e:
-        _LOGGER.error("Failed to get circle members: %s", e)
 
     # The card editor can offer only HA users that already have a Donetick mapping.
     mapped_ha_users = []
@@ -79,11 +72,10 @@ async def async_setup_entry(
     create_assignee_lists = config_entry.options.get(CONF_CREATE_ASSIGNEE_LISTS, config_entry.data.get(CONF_CREATE_ASSIGNEE_LISTS, False))
     if create_assignee_lists:
         _LOGGER.debug("Assignee lists enabled in config")
-        for member in circle_members:
+        for member in config["circle_members"]:
             if member.is_active:
                 _LOGGER.debug("Creating entity for member: %s (ID: %d)", member.display_name, member.user_id)
                 entity = DonetickAssigneeTasksList(coordinator, config_entry, member)
-                entity._circle_members = circle_members
                 entities.append(entity)
     else:
         _LOGGER.debug("Assignee lists not enabled in config")
@@ -97,7 +89,6 @@ async def async_setup_entry(
             _LOGGER.debug("Found %d projects", len(projects))
             for project in projects:
                 entity = DonetickProjectTasksList(coordinator, config_entry, project)
-                entity._circle_members = circle_members
                 entities.append(entity)
         except Exception as e:
             _LOGGER.error("Failed to get projects: %s", e)
@@ -105,6 +96,7 @@ async def async_setup_entry(
     _LOGGER.debug("Creating %d total entities", len(entities))
     for entity in entities:
         entity._mapped_ha_users = mapped_ha_users
+        entity._entry_data = config
     async_add_entities(entities)
 
 # Remove old assignee detection function since we now use circle members
@@ -203,15 +195,16 @@ class DonetickTodoListBase(CoordinatorEntity, TodoListEntity):
         }
         
         # Add circle members data for custom card user selection
-        if hasattr(self, '_circle_members'):
+        if hasattr(self, "_entry_data"):
             attributes["circle_members"] = [
                 {
                     "user_id": member.user_id,
                     "display_name": member.display_name,
                     "username": member.username,
                     "is_active": member.is_active,
+                    "image": member.image,
                 }
-                for member in self._circle_members
+                for member in self._entry_data["circle_members"]
             ]
         
         tasks = self._apply_due_window(self._filter_tasks(self.coordinator.data or []))

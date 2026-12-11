@@ -426,7 +426,7 @@ visible independently. Duplicate in-flight actions on the same task are rejected
 scheduled completions also check that the occurrence's due date has not changed.
 
 **Complete tasks with** offers a third control besides the checkbox and the button: an
-**Initials circle on the left** showing the assignee's initials, which completes the task
+**Initials circle on the left** showing the assignee’s Donetick profile photo or initials, which completes the task
 on tap like the checkbox does. One letter is used unless another circle member's name
 starts with the same letter, in which case both get two; the full name stays in the
 control's tooltip, and a task assigned to **Anyone** shows an empty circle. The circle

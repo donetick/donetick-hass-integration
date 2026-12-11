@@ -222,6 +222,60 @@ export function localDateTime(value) {
   const pad = value => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
+const profilePhotoCaches = new WeakMap();
+const PROFILE_PHOTO_CACHE_SIZE = 32;
+const PROFILE_PHOTO_CACHE_BYTES = 16 * 1024 * 1024;
+const PROFILE_PHOTO_TTL = 5 * 60 * 1000;
+const PROFILE_PHOTO_RETRY_DELAY = 10 * 1000;
+
+function cachedProfilePhoto(hass, entryId, member) {
+  const connection = hass.connection ?? hass;
+  let cache = profilePhotoCaches.get(connection);
+  if (!cache) profilePhotoCaches.set(connection, cache = new Map());
+
+  const key = JSON.stringify([hass.user?.id, entryId, member.user_id, member.image]);
+  const saved = cache.get(key);
+  cache.delete(key);
+  if (saved && Date.now() < saved.expires) {
+    cache.set(key, saved);
+    return saved.source;
+  }
+
+  const photo = {expires:Infinity, size:0};
+  photo.source = profilePhotoSource(hass, entryId, member).catch(() => undefined).then(source => {
+    photo.expires = Date.now() + (source ? PROFILE_PHOTO_TTL : PROFILE_PHOTO_RETRY_DELAY);
+    photo.size = source?.length ?? 0;
+    let size = [...cache.values()].reduce((total, item) => total + item.size, 0);
+    for (const [cachedKey, cachedPhoto] of cache) {
+      if (size <= PROFILE_PHOTO_CACHE_BYTES) break;
+      cache.delete(cachedKey);
+      size -= cachedPhoto.size;
+    }
+    return source;
+  });
+  cache.set(key, photo);
+  if (cache.size > PROFILE_PHOTO_CACHE_SIZE) cache.delete(cache.keys().next().value);
+  return photo.source;
+}
+
+async function profilePhotoSource(hass, entryId, member) {
+  const image = member?.image;
+  if (typeof image !== 'string' || !image) return;
+  if (/^https?:\/\//i.test(image)) return image;
+  if (!entryId || !hass.fetchWithAuth || !/(?:^|\/)profiles\//.test(image)) return;
+
+  const path = `/api/donetick/profile-photo/${encodeURIComponent(entryId)}/${member.user_id}`;
+  const response = await hass.fetchWithAuth(`${path}?image=${encodeURIComponent(image)}`);
+  if (!response.ok) return;
+  const blob = await response.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
 export function descriptionText(value) {
   return descriptionContent(value).text;
 }
@@ -331,7 +385,7 @@ class DonetickUserTodoCard extends HTMLElement {
     if (config.complete_control !== undefined && !['checkbox','initials','button'].includes(config.complete_control)) throw new Error('Choose a valid completion control');
     if (config.upcoming_days !== undefined && (!Number.isInteger(Number(config.upcoming_days)) || Number(config.upcoming_days) < 0 || Number(config.upcoming_days) > 365)) throw new Error('Days ahead must be a whole number from 0 to 365');
     this._config = {task_view:'both', completed_days:1, completed_filter:COMPLETED_FILTER_ALL, completed_limit:0, row_spacing:'auto', display_filter:DATE_FILTER_ALL, sort_by:'due_date', button_style: 'text', button_size: 'compact', button_shape: 'rounded',
-      button_content: 'icon', optimistic_completion:false, completion_strikethrough:true, complete_control: 'checkbox', credit_completion: 'assignee', complete_as_picker: 'chips', include_overdue:true, include_anyone:false, due_display:'date', show_labels:false, show_points:false, show_recurrence:false, use_label_colors:false, show_assignee:true, show_complete:true, show_complete_as:false, show_postpone:true, show_due_date:true, show_reassign:true, allow_any_assignee:false, ...normalizedConfig, completed_days:config.completed_days ?? 1, completed_limit:config.completed_limit ?? 0, labels:taskLabels(config.labels), user_id: legacyAnyoneOnly ? USER_SCOPE_ANYONE : config.user_id === undefined || [USER_SCOPE_ALL,USER_SCOPE_ANYONE].includes(config.user_id) ? (config.user_id ?? USER_SCOPE_ALL) : Number(config.user_id), upcoming_days:upcomingDayLimit(config.upcoming_days)};
+      button_content: 'icon', optimistic_completion:false, completion_strikethrough:true, complete_control: 'checkbox', use_profile_picture:true, profile_picture_only:false, credit_completion: 'assignee', complete_as_picker: 'chips', include_overdue:true, include_anyone:false, due_display:'date', show_labels:false, show_points:false, show_recurrence:false, use_label_colors:false, show_assignee:true, show_complete:true, show_complete_as:false, show_postpone:true, show_due_date:true, show_reassign:true, allow_any_assignee:false, ...normalizedConfig, completed_days:config.completed_days ?? 1, completed_limit:config.completed_limit ?? 0, labels:taskLabels(config.labels), user_id: legacyAnyoneOnly ? USER_SCOPE_ANYONE : config.user_id === undefined || [USER_SCOPE_ALL,USER_SCOPE_ANYONE].includes(config.user_id) ? (config.user_id ?? USER_SCOPE_ALL) : Number(config.user_id), upcoming_days:upcomingDayLimit(config.upcoming_days)};
     if (this._panel && this._panel.kind !== 'details' && !(this._panel.kind === 'performer' ? this.offersCompleteAs()
       : this._config[{skip:'show_postpone',date:'show_due_date',assign:'show_reassign'}[this._panel.kind]])) this._panel = null;
     this._configInputSignature = signature;
@@ -528,6 +582,15 @@ class DonetickUserTodoCard extends HTMLElement {
       .complete-checkbox { width:44px; height:44px; display:flex; align-items:center; justify-content:center; flex-shrink:0; cursor:pointer; }
       /* Matches .complete-checkbox and .history-check at 44px so pending and completed rows line up. */
       ha-card button.complete-initials { width:44px; height:44px; min-width:44px; min-height:44px; display:flex; align-items:center; justify-content:center; flex-shrink:0; border:0; border-radius:0; padding:0; background:transparent; color:var(--primary-color); font:inherit; }
+      .profile-photo { display:inline-block; flex-shrink:0; width:20px; height:20px; border-radius:50%; object-fit:cover; vertical-align:middle; }
+      .complete-initials .profile-photo { width:100%; height:100%; }
+      .due .profile-photo { width:16px; height:16px; margin-inline-end:4px; }
+      [data-profile-picture-only] .profile-identity:has(> .profile-photo) > .profile-name {
+        position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+      }
+      [data-profile-picture-only] .due .profile-photo { margin-inline-end:0; }
+      [data-profile-picture-only] .panel-members button:has(> .profile-photo) { justify-content:center; }
+      .member-preview:empty { display:none; }
       .complete-initials span { box-sizing:border-box; width:24px; height:24px; display:grid; place-items:center; border:2px solid currentColor; border-radius:50%; font-size:11px; font-weight:600; line-height:1; }
       input[type="checkbox"] { width:18px; height:18px; margin:0; accent-color:var(--primary-color); cursor:pointer; } button:focus-visible { outline: 2px solid var(--primary-color); }
       button { display:inline-flex; justify-content:center; align-items:center; gap:6px; box-sizing:border-box; min-width:44px; min-height:44px; } ha-icon { --mdc-icon-size:20px; display:inline-flex; align-items:center; justify-content:center; width:var(--mdc-icon-size); height:var(--mdc-icon-size); line-height:0; vertical-align:middle; }
@@ -545,11 +608,28 @@ class DonetickUserTodoCard extends HTMLElement {
       .action-panel input, .action-panel select { flex:1; min-width:125px; width:0; box-sizing:border-box; height:44px; padding:8px; color-scheme:var(--ha-color-scheme,light); background:var(--secondary-background-color); color:var(--primary-text-color); border:0; border-bottom:1px solid var(--secondary-text-color); border-radius:4px 4px 0 0; font:inherit; font-size:14px; }
       .action-panel select option { background:var(--secondary-background-color); color:var(--primary-text-color); }
       .action-panel select option:hover, .action-panel select option:checked { background:Highlight; color:HighlightText; }
-      .action-panel button { flex-shrink:0; border-color:transparent; background:transparent; color:var(--primary-color); }
+      .member-select { position:relative; display:flex; align-items:center; flex:1; min-width:125px; gap:4px; }
+      @media not all and (forced-colors:active) {
+        [data-profile-picture-only] .member-select:has(.profile-photo) { flex:0 0 64px; min-width:64px; }
+        [data-profile-picture-only] .member-select:has(.profile-photo) select { appearance:none; min-width:0; color:transparent; cursor:pointer; }
+        [data-profile-picture-only] .member-select:has(.profile-photo) select:focus-visible { outline:2px solid var(--primary-color); }
+        [data-profile-picture-only] .member-select:has(.profile-photo)::after {
+          content:''; position:absolute; inset-inline-end:12px; top:calc(50% - 5px); width:7px; height:7px;
+          border:solid var(--primary-text-color); border-width:0 2px 2px 0; transform:rotate(45deg); pointer-events:none;
+        }
+        [data-profile-picture-only] .member-preview { position:absolute; inset-inline-start:12px; pointer-events:none; }
+      }
+      .panel-actions button { flex-shrink:0; border-color:transparent; background:transparent; color:var(--primary-color); }
       .action-panel .performer-prompt { flex:0 1 auto; }
       .action-panel:focus { outline:none; }
       .panel-members { display:flex; flex-wrap:wrap; align-items:center; gap:6px; flex-basis:100%; }
-      ha-card .action-panel .panel-members button { min-height:36px; padding:4px 12px; border:1px solid var(--primary-color); border-radius:18px; background:transparent; color:var(--primary-color); font-size:13px; overflow-wrap:anywhere; }
+      .panel-members button { justify-content:flex-start; max-width:100%; gap:8px; font-weight:500; line-height:1.25; text-align:start; }
+      .panel-members button span { min-width:0; overflow-wrap:anywhere; }
+      .panel-members .profile-photo { width:24px; height:24px; }
+      [data-style="text"] .panel-members button { background:var(--secondary-background-color); color:var(--primary-text-color); }
+      @media (hover:hover) {
+        .panel-members button:hover:enabled { box-shadow:inset 0 0 0 2px var(--divider-color); }
+      }
       .action-panel .error { flex-basis:100%; margin:0; font-size:12px; } .skip-prompt { flex:1; font-size:13px; color:var(--secondary-text-color); }
       button[aria-pressed="true"], button[aria-expanded="true"] { background:var(--secondary-background-color); }
     </style><ha-card></ha-card>`;
@@ -560,6 +640,7 @@ class DonetickUserTodoCard extends HTMLElement {
     card.dataset.size = this._config.button_size;
     card.dataset.shape = this._config.button_shape;
     card.dataset.spacing = this._config.row_spacing;
+    card.toggleAttribute('data-profile-picture-only', this._config.use_profile_picture && this._config.profile_picture_only);
     const addText = (parent, tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if(cls) el.className = cls; parent.append(el); return el; };
     addText(card, 'h2', this._config.title || (userId === USER_SCOPE_ANYONE ? 'Anyone — Tasks' : userId === USER_SCOPE_ALL ? 'All users — Tasks' : `${member?.display_name || 'User ' + userId} — Tasks`));
     // A message shows inside its own task's panel; anywhere else it would be read as
@@ -580,6 +661,22 @@ class DonetickUserTodoCard extends HTMLElement {
       if (index === -1) tasks.push(task); else tasks[index] = task;
     }
     tasks.sort((a,b) => compareTasks(a,b,this._config.sort_by,this._hass.locale?.language));
+    const addProfilePhoto = (target, member, replace = false) => {
+      if (!this._config.use_profile_picture || !member?.image) return;
+      cachedProfilePhoto(this._hass, state.attributes.config_entry_id, member).then(source => {
+        if (!source || !target.isConnected) return;
+        const photo = document.createElement('img');
+        photo.className = 'profile-photo';
+        photo.alt = '';
+        photo.referrerPolicy = 'no-referrer';
+        photo.onload = () => {
+          if (!target.isConnected) return;
+          if (replace) target.replaceChildren(photo);
+          else target.prepend(photo);
+        };
+        photo.src = source;
+      });
+    };
     if (!tasks.length && this._config.task_view !== 'completed') addText(card, 'p', emptyMessage({...this._config,user_id:userId}, member?.display_name || member?.username || `User ${userId}`), 'empty');
     for (const task of tasks) {
       const row = document.createElement('div'); row.className = 'row'; card.append(row);
@@ -599,11 +696,9 @@ class DonetickUserTodoCard extends HTMLElement {
         button.setAttribute('aria-label', `Complete: ${task.name}`);
         button.title = `Complete: ${task.name} · ${name}`;
         if (choosing) { button.dataset.action = 'performer'; button.dataset.taskId = task.task_id; button.dataset.opener = 'control'; button.setAttribute('aria-expanded', String(performerOpen)); }
-        // Only an Anyone task shows an empty circle. An assignee missing from
-        // circle_members, which the integration fills once per entity, falls back to
-        // the same User N the title shows rather than reading as Anyone.
-        addText(button, 'span', task.assigned_to
+        const circle = addText(button, 'span', task.assigned_to
           ? memberInitials(assignee ?? {user_id: task.assigned_to}, members, this._hass.locale?.language) : '');
+        addProfilePhoto(circle, assignee, true);
         button.addEventListener('click', () => this.completeAction(task));
       } else if (this._config.show_complete && this._config.complete_control !== 'button') {
         const target = document.createElement('label'); target.className = 'complete-checkbox'; row.append(target);
@@ -661,7 +756,11 @@ class DonetickUserTodoCard extends HTMLElement {
       if (this._config.show_assignee && (userId !== USER_SCOPE_ALL && this._config.include_anyone || userId === USER_SCOPE_ALL && state.attributes.circle_members?.length > 1)) {
         const assignee = state.attributes.circle_members.find(member => member.user_id === task.assigned_to);
         const name = assignee?.display_name || assignee?.username || (task.assigned_to ? `User ${task.assigned_to}` : 'Anyone');
-        const label = addText(dueLabel, 'span', `· ${name}`, 'assignee'); label.title = `Assigned to: ${name}`;
+        const label = addText(dueLabel, 'span', '· ', 'assignee');
+        label.title = `Assigned to: ${name}`;
+        const identity = addText(label, 'span', '', 'profile-identity');
+        addText(identity, 'span', name, 'profile-name');
+        addProfilePhoto(identity, assignee);
       }
       if (recurrence) {
         const label = addText(text, 'span', recurrence, 'task-recurrence'); label.title = recurrence;
@@ -747,7 +846,7 @@ class DonetickUserTodoCard extends HTMLElement {
         reassign.addEventListener('click', () => this.togglePanel(task, 'assign')); actions.append(reassign);
       }
       if (!actions.childElementCount) actions.remove();
-      if (this._panel?.taskId === task.task_id) this.renderPanel(row, task, addText, details);
+      if (this._panel?.taskId === task.task_id) this.renderPanel(row, task, addText, details, addProfilePhoto);
     }
     if (this._config.task_view !== 'pending') {
       const history = completedTasks(state, this._config.user_id, new Date(), this._config);
@@ -764,12 +863,16 @@ class DonetickUserTodoCard extends HTMLElement {
         const time = Number(this._config.completed_days) > 1
           ? new Date(task.completed_at).toLocaleString(this._hass.locale?.language, {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:this._hass.locale?.time_format === '12' ? true : this._hass.locale?.time_format === '24' ? false : undefined})
           : new Date(task.completed_at).toLocaleTimeString(this._hass.locale?.language, {hour:'2-digit', minute:'2-digit', hour12:this._hass.locale?.time_format === '12' ? true : this._hass.locale?.time_format === '24' ? false : undefined});
-        addText(text, 'span', `${time} · ${name}`, 'due');
+        const attribution = addText(text, 'span', `${time} · `, 'due');
+        const identity = addText(attribution, 'span', '', 'profile-identity');
+        identity.title = `Completed by: ${name}`;
+        addText(identity, 'span', name, 'profile-name');
+        addProfilePhoto(identity, performer);
       }
     }
     if (focusedField) this.shadowRoot.querySelector(`[data-field="${focusedField}"]`)?.focus();
   }
-  renderPanel(row, task, addText, details) {
+  renderPanel(row, task, addText, details, addProfilePhoto) {
     const panel = this._panel;
     if (panel.kind === 'details') {
       if (!details.text && !details.images.length) { this._panel = null; return; }
@@ -810,6 +913,23 @@ class DonetickUserTodoCard extends HTMLElement {
       node.title=label; node.setAttribute('aria-label',label); node.dataset.field=`control-${label}`;
       const glyph=document.createElement('ha-icon'); glyph.setAttribute('icon',icon); node.append(glyph);
       if (handler) node.addEventListener('click',handler); controls.append(node); return node;
+    };
+    const addSelectionPhoto = (select, members) => {
+      if (!this._config.use_profile_picture) return;
+      const field = document.createElement('div');
+      field.className = 'member-select';
+      select.replaceWith(field);
+      field.append(select);
+      let preview;
+      const update = () => {
+        preview?.remove();
+        preview = document.createElement('span');
+        preview.className = 'member-preview';
+        select.before(preview);
+        addProfilePhoto(preview, members.find(member => String(member.user_id) === select.value));
+      };
+      select.addEventListener('change', update);
+      update();
     };
     const field = (type, label, value, handler) => {
       const input=document.createElement('input'); input.type=type; input.required=true;
@@ -861,6 +981,7 @@ class DonetickUserTodoCard extends HTMLElement {
       }
       select.value = panel.assignedTo === null ? ASSIGNEE_ANYONE_OPTION : String(panel.assignedTo);
       select.addEventListener('change', event => { panel.assignedTo = event.target.value === ASSIGNEE_ANYONE_OPTION ? null : Number(event.target.value); updateSave(); }); form.append(select);
+      addSelectionPhoto(select, members);
     } else if (panel.kind === 'performer') {
       const members = performerChoices(this._hass.states[this._config.entity], task, this.lastPerformer());
       if (!members.length) { this._panel = null; form.remove(); return; }
@@ -875,11 +996,14 @@ class DonetickUserTodoCard extends HTMLElement {
           const choice = document.createElement('button'); choice.type = 'button'; choice.disabled = busy;
           // The full name, not initials: two members can share initials, and a tablet
           // never shows a tooltip.
-          choice.textContent = name; choice.title = `Complete as ${name}`;
+          choice.className = 'profile-identity';
+          addText(choice, 'span', name, 'profile-name');
+          choice.title = `Complete as ${name}`;
           choice.setAttribute('aria-label', choice.title); choice.dataset.field = `performer-${member.user_id}`;
           // One tap books it: picking the person is the confirmation.
           choice.addEventListener('click', () => this.act(task, true, undefined, undefined, member.user_id));
           picker.append(choice);
+          addProfilePhoto(choice, member);
         }
       } else {
       const select = document.createElement('select'); select.required = true; select.disabled = busy;
@@ -892,6 +1016,7 @@ class DonetickUserTodoCard extends HTMLElement {
       }
       select.value = String(panel.performer);
       select.addEventListener('change', event => { panel.performer = Number(event.target.value); updateSave(); }); form.append(select);
+      addSelectionPhoto(select, members);
       }
     } else addText(form,'span','Move to the next scheduled date?', 'skip-prompt');
     if (panel.kind !== 'performer' || this._config.complete_as_picker === 'dropdown') {
@@ -932,7 +1057,7 @@ const EDITOR_DEFAULTS = {
   task_view:'both',
   completed_days:1, completed_filter:COMPLETED_FILTER_ALL, completed_limit:0,
   row_spacing:'auto',
-  optimistic_completion:false, completion_strikethrough:true, credit_completion:'assignee', complete_as_picker:'chips',
+  optimistic_completion:false, completion_strikethrough:true, use_profile_picture:true, profile_picture_only:false, credit_completion:'assignee', complete_as_picker:'chips',
   display_filters:[], label_match:LABEL_MATCH_ANY, sort_by:'due_date', upcoming_days:7, include_anyone:false, due_display:'date', show_labels:false, show_points:false, show_recurrence:false, use_label_colors:false, show_assignee:true, show_complete:true, show_complete_as:false, show_postpone:true, show_due_date:true, show_reassign:true, allow_any_assignee:false, complete_control:'checkbox', button_style:'text', button_size:'compact',
   button_shape:'rounded', button_content:'icon', complete_label:'Complete', postpone_label:'Skip occurrence',
   due_date_label:'Change due date', complete_icon:'mdi:check', postpone_icon:'mdi:calendar-arrow-right',
@@ -946,7 +1071,7 @@ const STYLE_PRESETS = {
   filled:{complete_control:'checkbox',button_style:'filled',button_size:'normal',button_shape:'rounded',button_content:'icon'}
 };
 const ACTION_OVERRIDES = ['complete','postpone','due_date','reassign','complete_as'].flatMap(action=>['label','icon','color'].map(part=>`${action}_${part}`));
-const EDITOR_LABELS = {allow_any_assignee:'Allow assigning any circle member',entity:'Donetick task list',user_id:'Assigned user',include_anyone:'Include tasks assigned to Anyone',display_filters:'Pending task dates',show_points:'Show task points',show_recurrence:'Show recurrence',upcoming_days:'Days ahead',include_overdue:'Include overdue tasks',due_display:'Due date display',title:'Card title (optional)',appearance_preset:'Starting style',appearance:'Appearance',complete_control:'Complete tasks with',button_style:'Action button style',button_size:'Tap target size',button_shape:'Button corners',button_content:'Show on action buttons'};
+const EDITOR_LABELS = {allow_any_assignee:'Allow assigning any circle member',entity:'Donetick task list',user_id:'Assigned user',include_anyone:'Include tasks assigned to Anyone',display_filters:'Pending task dates',show_points:'Show task points',show_recurrence:'Show recurrence',upcoming_days:'Days ahead',include_overdue:'Include overdue tasks',due_display:'Due date display',title:'Card title (optional)',appearance_preset:'Starting style',appearance:'Appearance',complete_control:'Complete tasks with',use_profile_picture:'Use profile picture if available',profile_picture_only:'Profile pictures only',button_style:'Action button style',button_size:'Tap target size',button_shape:'Button corners',button_content:'Show on action buttons'};
 const EDITOR_HELP = {
   task_view:'Show pending tasks, completed occurrences, or both. Completed entries are read-only and attributed to the person who completed them.',
   completed_days:'Today is 1 day. Leave empty for today. Includes today and the previous days, up to 7 days of history. The most recent completions appear first.',
@@ -975,7 +1100,9 @@ const EDITOR_HELP = {
   upcoming_days:'Maximum days ahead; leave empty or use 0 for no limit. The integration’s task window must also include those days.',
   title:'Leave empty to use the selected user’s name.',
   appearance_preset:'Choose a ready-made style. Applying a preset resets custom action icons, labels and colors.',
-  complete_control:'Checkbox and Initials circle stay on the left; Button places completion beside the other actions on the right. The circle shows the assignee’s initials, and stays empty for an Anyone task.',
+  use_profile_picture:'Show Donetick profile photos on completion circles, in member pickers, and beside assigned and completed-by names.',
+  profile_picture_only:'Hide displayed names where a profile photo is shown. Names stay available in dropdown options and to screen readers.',
+  complete_control:'Checkbox and Initials circle stay on the left; Button places completion beside the other actions on the right. The circle shows the assignee’s profile photo or initials. It stays empty for an Anyone task.',
   button_style:'Flat follows HA todo styling. Filled uses the action color as its background.',
   button_size:'Compact: 44 px. Standard: 48 px. Large: 52 px. All remain easy to tap.',
   button_content:'Icons save space. Labels explain actions, but may make narrow cards wider.',
@@ -1229,7 +1356,10 @@ class DonetickUserTodoEditor extends HTMLElement {
         ...(this._config.show_complete !== false || this._config.show_complete_as ? ['optimistic_completion','completion_strikethrough'].map(name=>({name,selector:{boolean:{}}})) : []),
         ...(this._config.show_reassign !== false ? [{name:'allow_any_assignee',selector:{boolean:{}}}] : [])
       ])] : []),
-      ...(hasPending ? [group('appearance','Appearance',[
+      group('appearance','Appearance',[
+        {name:'use_profile_picture',selector:{boolean:{}}},
+        ...(this._config.use_profile_picture !== false ? [{name:'profile_picture_only',selector:{boolean:{}}}] : []),
+        ...(hasPending ? [
         select('appearance_preset',[['todo','HA todo — compact icons'],['labeled','Icons with labels'],['outlined','Outlined buttons'],['filled','Filled buttons'],['custom','Custom style']]),
         select('row_spacing',[['auto','Auto — extra space for labels'],['compact','Compact'],['comfortable','Comfortable']]),
         ...(this._config.show_complete !== false ? [select('complete_control',[['checkbox','Checkbox on the left'],['initials','Initials circle on the left'],['button','Button on the right']])] : []),
@@ -1238,7 +1368,8 @@ class DonetickUserTodoEditor extends HTMLElement {
         select('button_size',[['compact','Compact — 44 px'],['normal','Standard — 48 px'],['large','Large — 52 px']]),
         select('button_shape',[['rounded','Rounded'],['pill','Pill'],['square','Square']]),
         ...actionFields
-      ])] : []),
+        ] : []),
+      ]),
     ];
     const signature=JSON.stringify(schema);
     if (signature!==this._schemaSignature) {
