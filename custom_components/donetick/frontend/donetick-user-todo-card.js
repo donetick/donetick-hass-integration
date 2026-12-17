@@ -1,3 +1,9 @@
+import {
+  CARD_FRAME_STYLES, MEMBER_BUTTON_STYLES, addMemberPhoto, memberInitials, pointsBadge,
+} from './donetick-card-ui.js';
+
+export { memberInitials };
+
 // HA starts extra modules alongside its app bundle, which replaces both the
 // custom-element registry and HTMLElement with its scoped-registry polyfill.
 // Wait before defining classes so they use the final registry and base class.
@@ -13,7 +19,7 @@ const LABEL_MATCH_ALL = 'all';
 
 const HEX_COLOR_PATTERN = /^#[\da-f]{3}(?:[\da-f]{3})?$/i;
 const ISO_DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const UNICODE_LETTER_PATTERN = /\p{L}/u;
+
 const CSS_COLOR_TOKEN_PATTERN = /^[a-z]+(?:-[a-z]+)?$/;
 const TRAILING_SLASH_PATTERN = /\/$/;
 const NONBREAKING_SPACE_PATTERN = /\u00a0/g;
@@ -218,81 +224,12 @@ export function performerChoices(state, task, lastChosen) {
   return members.map((member, index) => ({member, index})).sort((a, b) =>
     rank(a.member) - rank(b.member) || a.index - b.index).map(entry => entry.member);
 }
-// A second character is added only when another member's name starts with the same
-// letter, so a row of circles stays narrow. Names sharing two characters keep the
-// same initials; the control's title and aria-label carry the full name.
-export function memberInitials(member, members = [], language) {
-  const nameOf = entry => String(entry?.display_name || entry?.username || (entry?.user_id ? `User ${entry.user_id}` : '')).trim();
-  const letters = Array.from(nameOf(member));
-  if (!letters.length) return '';
-  const initial = letters[0].toLocaleUpperCase(language);
-  const shared = members.some(other => other?.user_id !== member?.user_id
-    && Array.from(nameOf(other))[0]?.toLocaleUpperCase(language) === initial);
-  // The next letter, not the next character: a space or a dot would be invisible
-  // in the circle and the disambiguation would be lost.
-  const next = shared ? letters.slice(1).find(letter => UNICODE_LETTER_PATTERN.test(letter)) : undefined;
-  return next ? `${initial}${next.toLocaleLowerCase(language)}` : initial;
-}
 export function localDateTime(value) {
   const date = value ? new Date(value) : new Date();
   if (isNaN(date)) return '';
   const pad = value => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
-const profilePhotoCaches = new WeakMap();
-const PROFILE_PHOTO_CACHE_SIZE = 32;
-const PROFILE_PHOTO_CACHE_BYTES = 16 * 1024 * 1024;
-const PROFILE_PHOTO_TTL = 5 * 60 * 1000;
-const PROFILE_PHOTO_RETRY_DELAY = 10 * 1000;
-
-function cachedProfilePhoto(hass, entryId, member) {
-  const connection = hass.connection ?? hass;
-  let cache = profilePhotoCaches.get(connection);
-  if (!cache) profilePhotoCaches.set(connection, cache = new Map());
-
-  const key = JSON.stringify([hass.user?.id, entryId, member.user_id, member.image]);
-  const saved = cache.get(key);
-  cache.delete(key);
-  if (saved && Date.now() < saved.expires) {
-    cache.set(key, saved);
-    return saved.source;
-  }
-
-  const photo = {expires:Infinity, size:0};
-  photo.source = profilePhotoSource(hass, entryId, member).catch(() => undefined).then(source => {
-    photo.expires = Date.now() + (source ? PROFILE_PHOTO_TTL : PROFILE_PHOTO_RETRY_DELAY);
-    photo.size = source?.length ?? 0;
-    let size = [...cache.values()].reduce((total, item) => total + item.size, 0);
-    for (const [cachedKey, cachedPhoto] of cache) {
-      if (size <= PROFILE_PHOTO_CACHE_BYTES) break;
-      cache.delete(cachedKey);
-      size -= cachedPhoto.size;
-    }
-    return source;
-  });
-  cache.set(key, photo);
-  if (cache.size > PROFILE_PHOTO_CACHE_SIZE) cache.delete(cache.keys().next().value);
-  return photo.source;
-}
-
-async function profilePhotoSource(hass, entryId, member) {
-  const image = member?.image;
-  if (typeof image !== 'string' || !image) return;
-  if (/^https?:\/\//i.test(image)) return image;
-  if (!entryId || !hass.fetchWithAuth || !/(?:^|\/)profiles\//.test(image)) return;
-
-  const path = `/api/donetick/profile-photo/${encodeURIComponent(entryId)}/${member.user_id}`;
-  const response = await hass.fetchWithAuth(`${path}?image=${encodeURIComponent(image)}`);
-  if (!response.ok) return;
-  const blob = await response.blob();
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = reject;
-    reader.readAsDataURL(blob);
-  });
-}
-
 export function descriptionText(value) {
   return descriptionContent(value).text;
 }
@@ -570,8 +507,8 @@ class DonetickUserTodoCard extends HTMLElement {
     const focusedField = this.shadowRoot.activeElement?.dataset.field;
     this.shadowRoot.activeElement?.blur();
     if (!this._card) this.shadowRoot.innerHTML = `<style>
-      ha-card { padding: 12px; } h2 { margin: 0 0 8px; font-size: 20px; font-weight: 500; }
-      .row { position:relative; display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+      ${CARD_FRAME_STYLES}
+
       .row.has-labels { padding:8px 0; }
       ha-card[data-spacing="compact"] .row { padding:2px 0; }
       ha-card[data-spacing="comfortable"] .row { padding:8px 0; }
@@ -581,12 +518,11 @@ class DonetickUserTodoCard extends HTMLElement {
       .history-heading { font-size:14px; font-weight:500; color:var(--secondary-text-color); margin:16px 0 6px; border-top:1px solid var(--divider-color); padding-top:12px; }
       .history-check { color:var(--success-color, #43a047); width:44px; flex-shrink:0; }
       .history-row { padding:6px 0; }
-      .actions { display:flex; align-items:center; gap:4px; flex-shrink:0; }
+
       .task { flex: 1; min-width: 0; } .name { overflow-wrap: anywhere; } .due { color: var(--secondary-text-color); font-size: 12px; margin-top: 2px; }
       .due.overdue { color:var(--warning-color); }
       .due { display:flex; align-items:center; gap:4px; }
-      .task-points { display:inline-flex; align-items:center; gap:3px; flex-shrink:0; padding:0 5px; border-radius:10px; background:var(--secondary-background-color); color:var(--secondary-text-color); font-size:11px; line-height:18px; }
-      .task-points ha-icon { --mdc-icon-size:12px; }
+
       .task-recurrence { display:flex; align-items:center; gap:4px; color:var(--secondary-text-color); font-size:12px; line-height:16px; }
       .task-recurrence ha-icon { --mdc-icon-size:14px; flex-shrink:0; }
       .due .recurring, .due .due-clock { --mdc-icon-size:14px; flex-shrink:0; }
@@ -598,12 +534,11 @@ class DonetickUserTodoCard extends HTMLElement {
       .description-indicator { --mdc-icon-size:16px; flex-shrink:0; color:var(--secondary-text-color); }
       .description { white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; color:var(--secondary-text-color); margin:2px 0 8px; }
       .description a { display:block; width:fit-content; color:var(--link-text-color,var(--primary-color)); }
-      button { cursor: pointer; border: 1px solid var(--divider-color); border-radius: 8px; padding: 9px 11px; background: var(--card-background-color); color: var(--primary-color); font: inherit; font-size: 13px; }
-      button:disabled, input:disabled { opacity: .5; cursor: default; }
+
       .complete-checkbox { width:44px; height:44px; display:flex; align-items:center; justify-content:center; flex-shrink:0; cursor:pointer; }
       /* Matches .complete-checkbox and .history-check at 44px so pending and completed rows line up. */
       ha-card button.complete-initials { width:44px; height:44px; min-width:44px; min-height:44px; display:flex; align-items:center; justify-content:center; flex-shrink:0; border:0; border-radius:0; padding:0; background:transparent; color:var(--primary-color); font:inherit; }
-      .profile-photo { display:inline-block; flex-shrink:0; width:20px; height:20px; border-radius:50%; object-fit:cover; vertical-align:middle; }
+
       .complete-initials .profile-photo { width:100%; height:100%; }
       .due .profile-photo { width:16px; height:16px; margin-inline-end:4px; }
       [data-profile-picture-only] .profile-identity:has(> .profile-photo) > .profile-name {
@@ -613,13 +548,9 @@ class DonetickUserTodoCard extends HTMLElement {
       [data-profile-picture-only] .panel-members button:has(> .profile-photo) { justify-content:center; }
       .member-preview:empty { display:none; }
       .complete-initials span { box-sizing:border-box; width:24px; height:24px; display:grid; place-items:center; border:2px solid currentColor; border-radius:50%; font-size:11px; font-weight:600; line-height:1; }
-      input[type="checkbox"] { width:18px; height:18px; margin:0; accent-color:var(--primary-color); cursor:pointer; } button:focus-visible { outline: 2px solid var(--primary-color); }
-      button { display:inline-flex; justify-content:center; align-items:center; gap:6px; box-sizing:border-box; min-width:44px; min-height:44px; } ha-icon { --mdc-icon-size:20px; display:inline-flex; align-items:center; justify-content:center; width:var(--mdc-icon-size); height:var(--mdc-icon-size); line-height:0; vertical-align:middle; }
-      [data-style="text"] button { border-color:transparent; background:transparent; }
-      [data-style="filled"] button { color:var(--text-primary-color); background:var(--primary-color); border-color:transparent; }
-      [data-size="compact"] button { padding:5px 8px; font-size:12px; } [data-size="normal"] button { min-width:48px; min-height:48px; } [data-size="large"] button { min-width:52px; min-height:52px; padding:12px 16px; font-size:15px; }
-      [data-shape="pill"] button { border-radius:24px; } [data-shape="square"] button { border-radius:0; }
-      .error { color: var(--error-color); } .empty { color: var(--secondary-text-color); }
+      input[type="checkbox"] { width:18px; height:18px; margin:0; accent-color:var(--primary-color); cursor:pointer; }
+
+
       .action-panel { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin:2px 0 6px; }
       .action-panel ha-form { flex:1; min-width:180px; --ha-space-6:8px; --time-input-flex:1; --ha-input-padding-bottom:0; --ha-input-required-marker:""; }
       .action-panel.date-panel { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; }
@@ -643,14 +574,7 @@ class DonetickUserTodoCard extends HTMLElement {
       .panel-actions button { flex-shrink:0; border-color:transparent; background:transparent; color:var(--primary-color); }
       .action-panel .performer-prompt { flex:0 1 auto; }
       .action-panel:focus { outline:none; }
-      .panel-members { display:flex; flex-wrap:wrap; align-items:center; gap:6px; flex-basis:100%; }
-      .panel-members button { justify-content:flex-start; max-width:100%; gap:8px; font-weight:500; line-height:1.25; text-align:start; }
-      .panel-members button span { min-width:0; overflow-wrap:anywhere; }
-      .panel-members .profile-photo { width:24px; height:24px; }
-      [data-style="text"] .panel-members button { background:var(--secondary-background-color); color:var(--primary-text-color); }
-      @media (hover:hover) {
-        .panel-members button:hover:enabled { box-shadow:inset 0 0 0 2px var(--divider-color); }
-      }
+      ${MEMBER_BUTTON_STYLES}
       .action-panel .error { flex-basis:100%; margin:0; font-size:12px; } .skip-prompt { flex:1; font-size:13px; color:var(--secondary-text-color); }
       button[aria-pressed="true"], button[aria-expanded="true"] { background:var(--secondary-background-color); }
     </style><ha-card></ha-card>`;
@@ -683,20 +607,9 @@ class DonetickUserTodoCard extends HTMLElement {
     }
     tasks.sort((a,b) => compareTasks(a,b,this._config.sort_by,this._hass.locale?.language));
     const addProfilePhoto = (target, member, replace = false) => {
-      if (!this._config.use_profile_picture || !member?.image) return;
-      cachedProfilePhoto(this._hass, state.attributes.config_entry_id, member).then(source => {
-        if (!source || !target.isConnected) return;
-        const photo = document.createElement('img');
-        photo.className = 'profile-photo';
-        photo.alt = '';
-        photo.referrerPolicy = 'no-referrer';
-        photo.onload = () => {
-          if (!target.isConnected) return;
-          if (replace) target.replaceChildren(photo);
-          else target.prepend(photo);
-        };
-        photo.src = source;
-      });
+      if (this._config.use_profile_picture) {
+        addMemberPhoto(target, this._hass, state.attributes.config_entry_id, member, replace);
+      }
     };
     if (!tasks.length && this._config.task_view !== 'completed') addText(card, 'p', emptyMessage({...this._config,user_id:userId}, member?.display_name || member?.username || `User ${userId}`), 'empty');
     for (const task of tasks) {
@@ -747,11 +660,7 @@ class DonetickUserTodoCard extends HTMLElement {
       }
       const name = addText(text, 'span', task.name, 'name');
       if (this._config.show_points && Number.isFinite(task.points)) {
-        const label = `${task.points} ${task.points === 1 ? 'point' : 'points'}`;
-        const badge = addText(name, 'span', String(task.points), 'task-points');
-        badge.title = `Task value: ${label}`; badge.setAttribute('aria-label', label);
-        const star = document.createElement('ha-icon'); star.setAttribute('icon', 'mdi:star-outline');
-        star.setAttribute('aria-hidden', 'true'); badge.prepend(star);
+        name.append(pointsBadge(task.points, 'Task value'));
       }
       if (hasDescription) {
         const indicator = document.createElement('ha-icon'); indicator.className = 'description-indicator';

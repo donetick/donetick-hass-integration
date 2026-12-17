@@ -17,7 +17,7 @@ from hashlib import sha256
 from .const import (DOMAIN, CONF_URL, CONF_TOKEN, CONF_SHOW_DUE_IN, CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL, SERVICE_REDEEM_REWARD, SERVICE_GET_REWARD_WEBHOOK_URL, REWARD_APPROVED_EVENT,
                     HISTORY_COMPLETED, HISTORY_PENDING_APPROVAL)
 from .api import DonetickApiClient, normalize_due_date
-from .user_mapping import completion_user
+from .user_mapping import completion_user, mapped_donetick_user
 from .frontend import async_setup_frontend
 from .completion_history import async_completed_occurrences
 from .action_selectors import async_setup_action_selectors, async_refresh_action_selectors, async_prepare_action_call
@@ -138,9 +138,20 @@ COMPLETE_CHORE_SCHEMA = vol.Schema({
     vol.Optional("config_entry_id"): cv.string,
 })
 
+def _validate_reward_user_id(value: int) -> int:
+    """Require a positive integer Donetick member ID."""
+    if type(value) is not int or value <= 0:
+        raise vol.Invalid("Choose a valid Donetick member")
+    return value
+
+
 REDEEM_REWARD_SCHEMA = vol.Schema({
     vol.Optional("reward"): cv.string,
     vol.Optional("reward_id"): vol.All(vol.Coerce(int), vol.Range(min=1)),
+    vol.Optional("claimant"): cv.string,
+    vol.Optional("user_id"): _validate_reward_user_id,
+    vol.Optional("username"): cv.string,
+    vol.Optional("ha_user"): cv.string,
     vol.Optional("config_entry_id"): cv.string,
 })
 
@@ -292,12 +303,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if entry is None:
             raise ServiceValidationError("No matching Donetick integration found")
         user_id = data.get("user_id")
+        if "ha_user" in data:
+            user_id = mapped_donetick_user(entry, data["ha_user"])
         if user_id is not None:
-            if type(user_id) is not int or user_id <= 0:
-                raise ServiceValidationError("Choose a valid Donetick member")
             await _validate_circle_member(hass.data[DOMAIN][entry.entry_id], user_id)
         try:
             await hass.data[DOMAIN][entry.entry_id]["client"].async_redeem_reward(reward_id, user_id)
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
         except Exception as err:
             raise HomeAssistantError(f"Donetick could not request that reward: {err}") from err
         for key in ("reward_coordinator", "coordinator"):

@@ -25,14 +25,15 @@ function registry(onWait = () => {}) {
 let waitingModules = 0;
 const nativeRegistry = registry(name => {
   assert.equal(name, 'home-assistant');
-  if (++waitingModules === 2) signalWaiting();
+  if (++waitingModules === 3) signalWaiting();
 });
 globalThis.customElements = nativeRegistry;
 globalThis.HTMLElement = class NativeHTMLElement {};
 globalThis.window = {};
 const cardUrl = new URL('../custom_components/donetick/frontend/donetick-user-todo-card.js', import.meta.url);
 const createCardUrl = new URL('../custom_components/donetick/frontend/donetick-create-task-card.js?v=startup-test', import.meta.url);
-const modules = [import(cardUrl), import(createCardUrl)];
+const rewardsUrl = new URL('../custom_components/donetick/frontend/donetick-rewards-card.js', import.meta.url);
+const modules = [import(cardUrl), import(createCardUrl), import(rewardsUrl)];
 let timeout;
 try {
   await Promise.race([
@@ -45,6 +46,7 @@ try {
 }
 assert.equal(nativeRegistry.get('donetick-user-todo-card'), undefined);
 assert.equal(nativeRegistry.get('donetick-create-task-card'), undefined);
+assert.equal(nativeRegistry.get('donetick-rewards-card'), undefined);
 assert.equal(window.customCards, undefined);
 
 // HA replaces these globals, then defines home-assistant in the native registry
@@ -57,14 +59,14 @@ const HomeAssistant = class extends PatchedHTMLElement {};
 scopedRegistry.define('home-assistant', HomeAssistant);
 nativeRegistry.define('home-assistant', HomeAssistant);
 const [, { buildActionData }] = await Promise.all(modules);
-for (const name of ['donetick-user-todo-card', 'donetick-user-todo-editor', 'donetick-create-task-card']) {
+for (const name of ['donetick-user-todo-card', 'donetick-user-todo-editor', 'donetick-create-task-card', 'donetick-rewards-card', 'donetick-rewards-card-editor']) {
   const constructor = scopedRegistry.get(name);
   assert.ok(constructor, `${name} registered in the final registry`);
   assert.equal(Object.getPrototypeOf(constructor.prototype), PatchedHTMLElement.prototype);
   assert.equal(nativeRegistry.get(name), undefined);
 }
 assert.deepEqual(window.customCards.map(({ type }) => type).sort(), [
-  'donetick-create-task-card', 'donetick-user-todo-card',
+  'donetick-create-task-card', 'donetick-rewards-card', 'donetick-user-todo-card',
 ]);
 assert.equal(window.customCards.find(({ type }) => type === 'donetick-create-task-card').name, 'Donetick Create Task');
 
@@ -87,5 +89,5 @@ await import(`${cardUrl}?manual-resource`);
 await import(new URL(createCardUrl.pathname + '?manual-resource', createCardUrl));
 assert.equal(scopedRegistry.get('donetick-user-todo-card'), originalCard);
 assert.equal(scopedRegistry.get('donetick-create-task-card'), createCard);
-assert.equal(window.customCards.length, 2);
+assert.equal(window.customCards.length, 3);
 console.log('Frontend startup race regression passed');

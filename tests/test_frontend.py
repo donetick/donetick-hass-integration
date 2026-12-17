@@ -25,6 +25,7 @@ class FrontendTests(unittest.IsolatedAsyncioTestCase):
                      "add_extra_js_url": self.add_url}
         exec(compile(tree, str(source), "exec"), namespace)
         self.setup_frontend = namespace["async_setup_frontend"]
+        self.card_ui_file = namespace["CARD_UI_FILE"]
         self.card_file = namespace["CARD_FILE"]
         self.action_file = namespace["ACTION_FILE"]
         self.rewards_file = namespace["REWARDS_FILE"]
@@ -43,15 +44,16 @@ class FrontendTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(self.setup_frontend(self.hass), self.setup_frontend(self.hass))
         await self.setup_frontend(self.hass)
         self.hass.http.async_register_static_paths.assert_awaited_once_with([
+            ("/donetick/donetick-card-ui.js", str(self.card_ui_file), False),
             ("/donetick/donetick-user-todo-card.js", str(self.card_file), False),
             ("/donetick/donetick-action-editor.js", str(self.action_file), False),
             ("/donetick/donetick-rewards-card.js", str(self.rewards_file), False),
             ("/donetick/donetick-create-task-card.js", str(self.create_card_file), False),
             ("/donetick/donetick-create-task-editor.js", str(self.create_editor_file), False)])
         self.hass.http.register_view.assert_called_once_with("profile_photo_view")
-        version = sha256(self.card_file.read_bytes()).hexdigest()[:12]
+        version = sha256(self.card_file.read_bytes() + self.card_ui_file.read_bytes()).hexdigest()[:12]
         action_version = sha256(self.action_file.read_bytes()).hexdigest()[:12]
-        rewards_version = sha256(self.rewards_file.read_bytes()).hexdigest()[:12]
+        rewards_version = sha256(self.rewards_file.read_bytes() + self.card_ui_file.read_bytes()).hexdigest()[:12]
         create_version = sha256(
             self.create_card_file.read_bytes() + self.create_editor_file.read_bytes()
         ).hexdigest()[:12]

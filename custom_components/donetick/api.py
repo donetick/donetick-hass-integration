@@ -153,7 +153,7 @@ class DonetickApiClient:
         """Request a reward for the API-token owner or an explicitly selected member."""
         async with self._session.post(f"{self._base_url}/api/v1/rewards/{reward_id}/redeem",
                                       headers=self._headers(), json={"userId": user_id} if user_id else {}, timeout=API_TIMEOUT) as response:
-            response.raise_for_status()
+            await self._raise_for_status(response, "reward request")
             return await response.json()
 
     async def async_adjust_member_points(self, circle_id: int, user_id: int, action: str, points: int) -> None:
@@ -359,7 +359,7 @@ class DonetickApiClient:
             raise
 
     async def _raise_for_status(self, response, operation: str) -> None:
-        """Expose known server permission errors without echoing proxy responses."""
+        """Expose known server errors without echoing proxy responses."""
         if response.status in (400, 403):
             try:
                 error_data = await response.json()
@@ -373,6 +373,8 @@ class DonetickApiClient:
                 if response.status == 400 and reason in (
                     "User is not assigned to chore",
                     "Chore is out of completion window",
+                    "Not enough points to redeem this reward",
+                    "Selected user is not an active member of this circle",
                 ):
                     raise ValueError(f"Donetick denied the {operation} (400): {reason}")
                 if response.status == 403 and reason in (
@@ -388,6 +390,7 @@ class DonetickApiClient:
                     "You are not allowed to complete this action, either you are not admin or the completed by user is not in the circle",
                     "The selected user cannot see this task",
                     "Insufficient permissions for impersonation",
+                    "Only admins or managers can request a reward for another member",
                 ):
                     raise ValueError(f"Donetick denied the {operation} (403): {reason}")
         response.raise_for_status()

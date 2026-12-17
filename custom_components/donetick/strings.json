@@ -51,7 +51,8 @@
         "reward": {"name": "Reward", "description": "Choose an active reward; its point price is shown."},
         "reward_id": {"name": "Reward ID", "description": "Use this instead of the reward picker."},
         "config_entry_id": {"name": "Donetick integration", "description": "Choose a Donetick circle."},
-        "user_id": {"name": "Claiming member", "description": "Choose whose points to use. Claiming for another member requires admin or manager access."}
+        "claimant": {"name": "Claimant", "description": "Choose a mapped Home Assistant user or an unmapped Donetick member."},
+        "user_id": {"name": "Donetick user ID", "description": "Use a numeric Donetick user ID instead of the claimant picker."}
       }
     },
     "get_reward_webhook_url": {

@@ -10,6 +10,8 @@ from homeassistant.core import HomeAssistant
 from .profile_photo import DonetickProfilePhotoView
 
 FRONTEND_DIR = Path(__file__).parent / "frontend"
+CARD_UI_URL = "/donetick/donetick-card-ui.js"
+CARD_UI_FILE = FRONTEND_DIR / "donetick-card-ui.js"
 CARD_URL = "/donetick/donetick-user-todo-card.js"
 CARD_FILE = FRONTEND_DIR / "donetick-user-todo-card.js"
 ACTION_URL = "/donetick/donetick-action-editor.js"
@@ -37,15 +39,16 @@ async def async_setup_frontend(hass: HomeAssistant) -> None:
         if state.get("registered"):
             return
         # Hash file contents outside the event loop to invalidate browser caches.
-        card_version = await hass.async_add_executor_job(_module_version, CARD_FILE)
+        card_version = await hass.async_add_executor_job(_module_version, CARD_FILE, CARD_UI_FILE)
         action_version = await hass.async_add_executor_job(_module_version, ACTION_FILE)
-        rewards_version = await hass.async_add_executor_job(_module_version, REWARDS_FILE)
+        rewards_version = await hass.async_add_executor_job(_module_version, REWARDS_FILE, CARD_UI_FILE)
         # The create card forwards its version to the editor's lazy import.
         create_version = await hass.async_add_executor_job(
             _module_version, CREATE_CARD_FILE, CREATE_EDITOR_FILE
         )
         await hass.http.async_register_static_paths(
             [
+                StaticPathConfig(CARD_UI_URL, str(CARD_UI_FILE), False),
                 StaticPathConfig(CARD_URL, str(CARD_FILE), False),
                 StaticPathConfig(ACTION_URL, str(ACTION_FILE), False),
                 StaticPathConfig(REWARDS_URL, str(REWARDS_FILE), False),
