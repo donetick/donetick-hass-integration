@@ -185,6 +185,9 @@ class DonetickTask:
     timer_updated_at: Optional[datetime] = None
     assignee_ids: Optional[List[int]] = None
     points: Optional[int] = None
+    # A Thing-triggered task Donetick archived after its last completion. The
+    # client lists it as active, so it can be completed before its trigger fires.
+    awaiting_trigger: bool = False
 
     @property
     def interval_type(self) -> Optional[str]:

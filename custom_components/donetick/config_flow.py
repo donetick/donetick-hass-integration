@@ -19,7 +19,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
-from .const import DOMAIN, CONF_URL, CONF_TOKEN, CONF_SHOW_DUE_IN, CONF_SHOW_NO_DUE_DATE, CONF_CREATE_PROJECT_LISTS, CONF_CREATE_UNIFIED_LIST, CONF_CREATE_ASSIGNEE_LISTS, CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL
+from .const import DOMAIN, CONF_URL, CONF_TOKEN, CONF_SHOW_DUE_IN, CONF_SHOW_NO_DUE_DATE, CONF_SHOW_AWAITING_TRIGGER, CONF_CREATE_PROJECT_LISTS, CONF_CREATE_UNIFIED_LIST, CONF_CREATE_ASSIGNEE_LISTS, CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL
 from .api import DonetickApiClient
 from .user_mapping import username_mappings
 from .const import CONF_MAP_COMPLETION_USER, CONF_USER_MAPPING, CONF_UNMAPPED_USER
@@ -135,6 +135,7 @@ class DonetickConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 **self._server_data,
                 CONF_SHOW_DUE_IN: user_input.get(CONF_SHOW_DUE_IN, 7),
                 CONF_SHOW_NO_DUE_DATE: user_input.get(CONF_SHOW_NO_DUE_DATE, True),
+                CONF_SHOW_AWAITING_TRIGGER: user_input.get(CONF_SHOW_AWAITING_TRIGGER, False),
                 CONF_CREATE_UNIFIED_LIST: user_input.get(CONF_CREATE_UNIFIED_LIST, True),
                 CONF_CREATE_PROJECT_LISTS: user_input.get(CONF_CREATE_PROJECT_LISTS, False),
                 CONF_CREATE_ASSIGNEE_LISTS: user_input.get(CONF_CREATE_ASSIGNEE_LISTS, False),
@@ -151,6 +152,7 @@ class DonetickConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema({
                 vol.Optional(CONF_SHOW_DUE_IN, default=7): vol.Coerce(int),
                 vol.Optional(CONF_SHOW_NO_DUE_DATE, default=True): bool,
+                vol.Optional(CONF_SHOW_AWAITING_TRIGGER, default=False): bool,
                 vol.Optional(CONF_CREATE_UNIFIED_LIST, default=True): bool,
                 vol.Optional(CONF_CREATE_PROJECT_LISTS, default=False): bool,
                 vol.Optional(CONF_CREATE_ASSIGNEE_LISTS, default=False): bool,
@@ -192,6 +194,7 @@ class DonetickOptionsFlowHandler(config_entries.OptionsFlow):
                 CONF_TOKEN: self.entry.data.get(CONF_TOKEN),
                 CONF_SHOW_DUE_IN: user_input.get(CONF_SHOW_DUE_IN, 7),
                 CONF_SHOW_NO_DUE_DATE: user_input.get(CONF_SHOW_NO_DUE_DATE, True),
+                CONF_SHOW_AWAITING_TRIGGER: user_input.get(CONF_SHOW_AWAITING_TRIGGER, False),
                 CONF_CREATE_UNIFIED_LIST: user_input.get(CONF_CREATE_UNIFIED_LIST, True),
                 CONF_CREATE_PROJECT_LISTS: user_input.get(CONF_CREATE_PROJECT_LISTS, False),
                 CONF_CREATE_ASSIGNEE_LISTS: user_input.get(CONF_CREATE_ASSIGNEE_LISTS, False),
@@ -221,6 +224,10 @@ class DonetickOptionsFlowHandler(config_entries.OptionsFlow):
                 vol.Optional(
                     CONF_SHOW_NO_DUE_DATE,
                     default=self.entry.data.get(CONF_SHOW_NO_DUE_DATE, True)
+                ): bool,
+                vol.Optional(
+                    CONF_SHOW_AWAITING_TRIGGER,
+                    default=self.entry.data.get(CONF_SHOW_AWAITING_TRIGGER, False)
                 ): bool,
                 vol.Optional(
                     CONF_CREATE_UNIFIED_LIST,
