@@ -597,9 +597,16 @@ redeem_reward:
         select:
           options: []
           mode: dropdown
+    claimant:
+      name: Claimant
+      description: Choose a mapped Home Assistant user or an unmapped Donetick member.
+      selector:
+        select:
+          options: []
+          mode: dropdown
     user_id:
-      name: Claiming member
-      description: The Donetick circle member whose points will be used. Selecting another member requires admin or manager access.
+      name: Donetick user ID
+      description: Use a numeric Donetick user ID instead of the claimant picker.
       selector:
         number:
           min: 1

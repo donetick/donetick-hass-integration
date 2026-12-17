@@ -24,7 +24,7 @@ class ActionSelectorTests(unittest.IsolatedAsyncioTestCase):
         def listen(event, callback):
             listeners[event] = callback
             return lambda: listeners.pop(event)
-        namespace = {'DOMAIN': 'donetick', 'Counter': Counter, 'deepcopy': deepcopy, 'copy': copy,
+        namespace = {'DOMAIN': 'donetick', 'CONF_USER_MAPPING': 'user_mapping', 'Counter': Counter, 'deepcopy': deepcopy, 'copy': copy,
             'EVENT_SERVICE_REGISTERED': 'service_registered',
             'EVENT_USER_ADDED': 'user_added', 'EVENT_USER_REMOVED': 'user_removed',
             'EVENT_USER_UPDATED': 'user_updated',
@@ -42,7 +42,7 @@ class ActionSelectorTests(unittest.IsolatedAsyncioTestCase):
             return_value=[*users, inactive, system])), bus=SimpleNamespace(async_listen=listen, async_fire=Mock()))
         coordinator = SimpleNamespace(data=[], async_add_listener=lambda callback: lambda: None)
         hass.data = {'donetick': {'entry': {'coordinator': coordinator}}}
-        hass.config_entries = SimpleNamespace(async_get_entry=lambda entry_id: SimpleNamespace(title='Local'))
+        hass.config_entries = SimpleNamespace(async_get_entry=lambda entry_id: SimpleNamespace(title='Local', data={}))
         await namespace['async_setup_action_selectors'](hass, SimpleNamespace(entry_id='entry', async_on_unload=removers.append))
         for schema in updated.values():
             choices = schema['fields']['completed_by_ha_user']['selector']['select']
@@ -68,7 +68,7 @@ class PickerResolutionTests(unittest.IsolatedAsyncioTestCase):
         source = Path(__file__).resolve().parents[1] / 'custom_components/donetick/action_selectors.py'
         tree = ast.parse(source.read_text(encoding='utf-8'))
         tree.body = [node for node in tree.body if isinstance(node, ast.AsyncFunctionDef)]
-        self.namespace = {'DOMAIN': 'donetick', 'Counter': Counter, 'deepcopy': deepcopy, 'copy': copy,
+        self.namespace = {'DOMAIN': 'donetick', 'CONF_USER_MAPPING': 'user_mapping', 'Counter': Counter, 'deepcopy': deepcopy, 'copy': copy,
                           'EVENT_SERVICE_REGISTERED': 'service_registered',
                           'HomeAssistantError': ValueError}
         exec(compile(tree, str(source), 'exec'), self.namespace)
@@ -101,6 +101,49 @@ class PickerResolutionTests(unittest.IsolatedAsyncioTestCase):
         prepared = await self.prepare(self.hass, self.call(
             {'task_id': 42, 'completed_by_username': 'alice'}, 'complete_task'), self.resolve)
         self.assertEqual(prepared.data['completed_by'], 7)
+
+    async def test_reward_username_resolves_in_selected_circle(self):
+        for username in ("alice", "one/alice"):
+            prepared = await self.prepare(self.hass, self.call(
+                {"reward": "one/8", "username": username}, "redeem_reward"), self.resolve)
+            self.assertEqual(prepared.data, {"reward_id": 8, "user_id": 7, "config_entry_id": "one"})
+
+    async def test_reward_claimant_id_and_ha_user_are_preserved(self):
+        for claimant in ({}, {"user_id": 7}, {"ha_user": "ha-account"}):
+            prepared = await self.prepare(self.hass, self.call(
+                {"reward_id": 8, **claimant}, "redeem_reward"), self.resolve)
+            self.assertEqual(prepared.data, {"reward_id": 8, "config_entry_id": "one", **claimant})
+        self.client.async_get_circle_members.assert_not_awaited()
+
+    async def test_reward_picker_decodes_mapped_and_donetick_claimants(self):
+        for value, expected in (
+            ("one/ha_user/ha-account", {"ha_user": "ha-account"}),
+            ("one/user_id/7", {"user_id": 7}),
+        ):
+            with self.subTest(value=value):
+                original = self.call({"reward_id": 8, "claimant": value}, "redeem_reward")
+                prepared = await self.prepare(self.hass, original, self.resolve)
+                self.assertEqual(prepared.data, {"reward_id": 8, "config_entry_id": "one", **expected})
+                self.assertEqual(original.data["claimant"], value)
+                self.resolve.assert_awaited_with(self.hass, "one")
+
+    async def test_reward_picker_rejects_invalid_values(self):
+        for value in ("7", "one/ha_user/", "one/unknown/7", "one/user_id/0", "one/user_id/fraction"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "claimant"):
+                await self.prepare(self.hass, self.call(
+                    {"reward": "one/8", "claimant": value}, "redeem_reward"), self.resolve)
+
+    async def test_reward_rejects_conflicting_or_cross_circle_claimants(self):
+        for fields in ({"user_id": 7, "username": "alice"}, {"ha_user": "ha", "user_id": 7},
+                       {"ha_user": "ha", "username": "alice"},
+                       {"claimant": "one/user_id/7", "user_id": 7}):
+            with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, "only one reward claimant"):
+                await self.prepare(self.hass, self.call({"reward_id": 8, **fields}, "redeem_reward"), self.resolve)
+        for claimant in ({"username": "other/alice"}, {"claimant": "other/ha_user/ha"}):
+            with self.assertRaisesRegex(ValueError, "same Donetick integration"):
+                await self.prepare(self.hass, self.call(
+                    {"reward": "one/8", **claimant}, "redeem_reward"), self.resolve)
+        self.client.async_get_circle_members.assert_not_awaited()
 
     async def test_complete_chore_task_picker_resolves_to_task_id(self):
         prepared = await self.prepare(self.hass, self.call({
@@ -172,7 +215,7 @@ class PickerResolutionTests(unittest.IsolatedAsyncioTestCase):
                 SimpleNamespace(id=42, name='Same task', assigned_to=7, project_id=3, is_active=True),
                 SimpleNamespace(id=43, name='Archived', is_active=False)])}
         self.hass.auth = SimpleNamespace(async_get_users=AsyncMock(return_value=[]))
-        self.hass.config_entries = SimpleNamespace(async_get_entry=lambda entry_id: SimpleNamespace(title='Local'))
+        self.hass.config_entries = SimpleNamespace(async_get_entry=lambda entry_id: SimpleNamespace(title='Local', data={}))
         self.hass.bus = SimpleNamespace(async_fire=Mock())
         await self.namespace['async_refresh_action_selectors'](self.hass)
         choices = updates['update_task']['fields']['task']['selector']['select']['options']
@@ -189,6 +232,44 @@ class PickerResolutionTests(unittest.IsolatedAsyncioTestCase):
             {'value': 'one/alice', 'label': 'Alice · Local (one)'},
             {'value': 'two/alice', 'label': 'Alice · Local (two)'},
         ])
+
+    async def test_reward_picker_lists_mapped_first_and_only_appends_unmapped_members(self):
+        descriptions = {"donetick": {"redeem_reward": {"fields": {"claimant": {}, "user_id": {}}}}}
+        update = Mock()
+        self.namespace.update(async_get_all_descriptions=AsyncMock(return_value=descriptions),
+                              async_set_service_schema=update)
+        members = [
+            SimpleNamespace(user_id=7, username="alice", display_name="Alice", is_active=True),
+            SimpleNamespace(user_id=8, username="bob", display_name="Bob", is_active=True),
+            SimpleNamespace(user_id=9, username="former", display_name="Former", is_active=False),
+        ]
+        for entry_id in ("one", "two"):
+            self.hass.data["donetick"][entry_id] = {
+                "coordinator": SimpleNamespace(data=[]), "circle_members": members,
+            }
+        entries = {
+            "one": SimpleNamespace(title="First", data={"user_mapping": {
+                "mapped": 7, "duplicate": 7, "inactive-ha": 8, "former": 9,
+            }}),
+            "two": SimpleNamespace(title="Second", data={}),
+        }
+        users = [
+            SimpleNamespace(id=user_id, name=name, is_active=active, system_generated=False)
+            for user_id, name, active in (
+                ("duplicate", "ZZ duplicate", True), ("mapped", "Z mapped", True),
+                ("inactive-ha", "Inactive HA", False), ("former", "Former member", True),
+            )
+        ]
+        self.hass.auth = SimpleNamespace(async_get_users=AsyncMock(return_value=users))
+        self.hass.config_entries = SimpleNamespace(async_get_entry=entries.get)
+        self.hass.bus = SimpleNamespace(async_fire=Mock())
+        await self.namespace["async_refresh_action_selectors"](self.hass)
+        options = update.call_args.args[3]["fields"]["claimant"]["selector"]["select"]["options"]
+        self.assertEqual([choice["value"] for choice in options], [
+            "one/ha_user/mapped", "two/user_id/7", "one/user_id/8", "two/user_id/8",
+        ])
+        self.assertIn("Z mapped (Home Assistant) → Alice", options[0]["label"])
+        self.assertNotIn("one/user_id/7", [choice["value"] for choice in options])
 
     async def test_create_task_assignees_show_display_names_without_changing_values(self):
         descriptions = {'donetick': {'create_task': {'fields': {'assigned_to_username': {}}}}}
@@ -209,7 +290,7 @@ class PickerResolutionTests(unittest.IsolatedAsyncioTestCase):
             ],
         }
         self.hass.auth = SimpleNamespace(async_get_users=AsyncMock(return_value=[]))
-        self.hass.config_entries = SimpleNamespace(async_get_entry=lambda entry_id: SimpleNamespace(title='Local'))
+        self.hass.config_entries = SimpleNamespace(async_get_entry=lambda entry_id: SimpleNamespace(title='Local', data={}))
         self.hass.bus = SimpleNamespace(async_fire=Mock())
         await self.namespace['async_refresh_action_selectors'](self.hass)
         schema = update.call_args.args[3]

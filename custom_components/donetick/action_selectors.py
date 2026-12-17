@@ -7,21 +7,24 @@ from homeassistant.const import EVENT_SERVICE_REGISTERED
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.service import async_get_all_descriptions, async_set_service_schema
 
-from .const import DOMAIN
+from .const import CONF_USER_MAPPING, DOMAIN
 
 
 async def async_refresh_action_selectors(hass):
     """Use scoped values because HA shares action descriptions across entries."""
-    users = [user for user in await hass.auth.async_get_users()
-             if user.is_active and not user.system_generated]
+    users = sorted(
+        (user for user in await hass.auth.async_get_users() if user.is_active and not user.system_generated),
+        key=lambda user: ((user.name or user.id).casefold(), user.id),
+    )
     names = [user.name or user.id for user in users]
     ha_options = [
         {"value": user.id, "label": (user.name or user.id)
          if names.count(user.name or user.id) == 1 else f"{user.name or user.id} ({user.id})"}
-        for user in sorted(users, key=lambda user: (user.name or user.id).casefold())
+        for user in users
     ]
     tasks, members, integrations, rewards = [], [], [], []
     assignees = []
+    mapped_claimants, member_claimants = [], []
     for entry_id, config in hass.data.get(DOMAIN, {}).items():
         entry = hass.config_entries.async_get_entry(entry_id)
         if entry is None:
@@ -37,7 +40,30 @@ async def async_refresh_action_selectors(hass):
             rewards.append(choice)
         active_members = [member for member in config.get("circle_members", []) if member.is_active]
         usernames = {member.user_id: member.username for member in active_members}
+        member_names = {
+            member.user_id: (member.display_name or "").strip() or member.username or f"User {member.user_id}"
+            for member in active_members
+        }
+        mapping = entry.data.get(CONF_USER_MAPPING, {})
+        mapped_ids = set()
+        for user in users:
+            user_id = mapping.get(user.id)
+            if type(user_id) is not int or user_id not in member_names or user_id in mapped_ids:
+                continue
+            mapped_ids.add(user_id)
+            mapped_claimants.append({
+                "value": f"{entry_id}/ha_user/{user.id}",
+                "label": f"{user.name or user.id} (Home Assistant) → {member_names[user_id]} · {label}",
+            })
         for member in active_members:
+            if member.user_id not in mapped_ids:
+                name = member_names[member.user_id]
+                if member.username and member.username != name:
+                    name = f"{name} (@{member.username})"
+                member_claimants.append({
+                    "value": f"{entry_id}/user_id/{member.user_id}",
+                    "label": f"{name} (Donetick) · {label}",
+                })
             value = f"{entry_id}/{member.username}"
             members.append({"value": value, "label": f"{member.username} · {label}"})
             name = (member.display_name or "").strip() or member.username
@@ -61,16 +87,19 @@ async def async_refresh_action_selectors(hass):
         if len(integrations) > 1:
             name = f"{name} · {connection}"
         assignee_options.append({"value": value, "label": name})
+    claimants = sorted(mapped_claimants, key=lambda choice: choice["label"].casefold())
+    claimants.extend(sorted(member_claimants, key=lambda choice: choice["label"].casefold()))
     options = {"task": tasks, "reward": rewards, "completed_by_ha_user": ha_options,
                "completed_by_username": members, "assigned_to_username": assignee_options,
-               "config_entry_id": integrations}
+               "claimant": claimants, "config_entry_id": integrations}
     descriptions = await async_get_all_descriptions(hass)
     for service, original in descriptions.get(DOMAIN, {}).items():
         description = deepcopy(original)
         for field, choices in options.items():
             if field in description["fields"]:
-                selector = {"options": sorted(choices, key=lambda choice: choice["label"].casefold()),
-                            "mode": "dropdown"}
+                if field != "claimant":
+                    choices = sorted(choices, key=lambda choice: choice["label"].casefold())
+                selector = {"options": choices, "mode": "dropdown"}
                 if field in ("task", "reward", "config_entry_id"):
                     selector["custom_value"] = True
                 description["fields"][field]["selector"] = {"select": selector}
@@ -95,13 +124,16 @@ async def async_setup_action_selectors(hass, entry):
 
 
 async def async_prepare_action_call(hass, call, resolve_entry):
-    """Resolve selectors to legacy IDs before any action changes a task."""
+    """Resolve selectors to the IDs used by the action handlers."""
     data = dict(call.data)
     if call.service not in ("create_task", "redeem_reward"):
         if ("task" in data) == ("task_id" in data):
             raise HomeAssistantError("Choose either Task or Task ID, not both; one is required")
-    if call.service == "redeem_reward" and ("reward" in data) == ("reward_id" in data):
-        raise HomeAssistantError("Choose either a reward or reward_id")
+    if call.service == "redeem_reward":
+        if ("reward" in data) == ("reward_id" in data):
+            raise HomeAssistantError("Choose either a reward or reward_id")
+        if sum(field in data for field in ("claimant", "user_id", "username", "ha_user")) > 1:
+            raise HomeAssistantError("Choose only one reward claimant")
     performer_fields = ("completed_by", "completed_by_ha_user", "completed_by_username")
     if sum(field in data for field in performer_fields) > 1:
         raise HomeAssistantError("Choose only one completion performer: ID, HA user, or Donetick username")
@@ -109,7 +141,7 @@ async def async_prepare_action_call(hass, call, resolve_entry):
         raise HomeAssistantError("Choose either Assignee User ID or Assignee username, not both")
 
     scoped_entry = None
-    for field in ("task", "reward", "completed_by_username", "assigned_to_username"):
+    for field in ("task", "reward", "claimant", "completed_by_username", "assigned_to_username", "username"):
         if field not in data:
             continue
         value = data[field]
@@ -127,6 +159,8 @@ async def async_prepare_action_call(hass, call, resolve_entry):
             scoped_entry = entry_id
         elif field == "task":
             raise HomeAssistantError("Choose a task from the picker or provide task_id")
+        elif field == "claimant":
+            raise HomeAssistantError("Choose a claimant from the picker")
         data[field] = value
 
     selector = data.get("config_entry_id")
@@ -153,7 +187,26 @@ async def async_prepare_action_call(hass, call, resolve_entry):
             raise HomeAssistantError("Choose a reward from the picker or provide reward_id") from err
         data["reward_id"] = reward_id
 
-    username_fields = {"completed_by_username": "completed_by", "assigned_to_username": "assigned_to"}
+    if "claimant" in data:
+        field, _, value = data.pop("claimant").partition("/")
+        if field == "ha_user" and value:
+            data["ha_user"] = value
+        elif field == "user_id":
+            try:
+                user_id = int(value)
+                if user_id < 1:
+                    raise ValueError
+            except ValueError as err:
+                raise HomeAssistantError("Invalid reward claimant; choose a claimant again") from err
+            data["user_id"] = user_id
+        else:
+            raise HomeAssistantError("Invalid reward claimant; choose a claimant again")
+
+    username_fields = {
+        "completed_by_username": "completed_by",
+        "assigned_to_username": "assigned_to",
+        "username": "user_id",
+    }
     if any(field in data for field in username_fields):
         # Check current membership rather than trusting a cached dropdown.
         try:

@@ -52,7 +52,7 @@ a circle admin, and the server must support the member points adjustment API.
 - `donetick.complete_assigned_task` - Complete a task as its current assignee, or as the API token owner for tasks assigned to Anyone
 - `donetick.postpone_task` - Move a task to its next scheduled occurrence without recording a completion
 - `donetick.complete_chore` - Complete a chore through Donetick's full API and credit any active circle member, not only its assignees; the assignees stay unchanged. Choose the task from the searchable picker or by task ID, as with `update_task`. Needs an API token of a circle admin or manager, so everyone who can call this action can record completions for any member
-- `donetick.redeem_reward` - Request a reward for the owner of the selected integration's API token. The searchable reward dropdown shows the point price; Donetick may require an admin or manager to approve the request.
+- `donetick.redeem_reward` - Request a reward. The claimant picker lists mapped Home Assistant accounts first, followed by unmapped Donetick circle members. In YAML, you can also use Donetick username (`username`), mapped Home Assistant account (`ha_user`), or numeric Donetick ID (`user_id`). Omit the claimant to use the API token owner. Claiming for another member requires admin or manager access, and Donetick may require approval.
 - `donetick.get_reward_webhook_url` - Return the Home Assistant callback URL to configure in Donetick for reward approval events.
 
 The bundled task card uses `complete_assigned_task` for its completion control and `postpone_task` for its **Skip
@@ -618,6 +618,20 @@ Thing-trigger schedule removes that trigger association.
 ### Reward catalog and approval events
 
 The **Donetick Rewards** card lists active rewards with descriptions and point prices, shows the existing per-member Points entities, and can request a reward. Add it independently with `type: custom:donetick-rewards-card`.
+
+To let someone choose whose points to use when requesting a reward, turn on
+**Choose the claimant on the card** in the card editor or set `show_claimant_picker` in YAML.
+
+```yaml
+type: custom:donetick-rewards-card
+show_claimant_picker: true
+```
+
+If you have more than one Donetick integration, also set `config_entry_id`.
+The picker lists mapped Home Assistant users first, then any Donetick members
+without a mapping. With no mappings, it lists the active Donetick members.
+The optional `username`, `ha_user`, or `user_id` sets the default claimant.
+With a default and the picker disabled, the card always requests rewards for that member.
 
 To configure approval webhooks:
 

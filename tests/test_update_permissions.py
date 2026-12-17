@@ -44,7 +44,7 @@ class UpdatePermissionTests(unittest.IsolatedAsyncioTestCase):
         client = next(node for node in tree.body if isinstance(node, ast.ClassDef))
         client.body = [node for node in client.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
                        and node.name in ("__init__", "_headers", "_raise_for_status", "async_update_task",
-                                         "async_delete_task", "async_complete_task")]
+                                         "async_delete_task", "async_complete_task", "async_redeem_reward")]
         helper = next(node for node in tree.body
                       if isinstance(node, ast.FunctionDef) and node.name == "normalize_due_date")
         pattern = next(node for node in tree.body if isinstance(node, ast.Assign)
@@ -78,6 +78,18 @@ class UpdatePermissionTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.assertRaisesRegex(ValueError, reason):
                 await self.update({"error": reason})
+
+    async def test_reward_rejection_preserves_useful_donetick_reason(self):
+        for status, reason in (
+            (400, "Not enough points to redeem this reward"),
+            (400, "Selected user is not an active member of this circle"),
+            (403, "Only admins or managers can request a reward for another member"),
+        ):
+            with self.subTest(reason=reason):
+                session = SimpleNamespace(post=lambda *args, **kwargs: Response({"error": reason}, status))
+                client = self.client_type("https://example.invalid", "test-token", session)
+                with self.assertRaisesRegex(ValueError, reason):
+                    await client.async_redeem_reward(8, 7)
 
     async def test_unknown_or_non_json_errors_preserve_http_failure(self):
         for body in ({"error": "Proxy denied request"}, [], ValueError("Not JSON"), HttpError("Not JSON")):
