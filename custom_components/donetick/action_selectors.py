@@ -22,9 +22,11 @@ async def async_refresh_action_selectors(hass):
          if names.count(user.name or user.id) == 1 else f"{user.name or user.id} ({user.id})"}
         for user in users
     ]
+    ha_labels = {option["value"]: option["label"] for option in ha_options}
     tasks, members, integrations, rewards = [], [], [], []
     assignees = []
     mapped_claimants, member_claimants = [], []
+    away_members = []
     for entry_id, config in hass.data.get(DOMAIN, {}).items():
         entry = hass.config_entries.async_get_entry(entry_id)
         if entry is None:
@@ -45,18 +47,18 @@ async def async_refresh_action_selectors(hass):
             for member in active_members
         }
         mapping = entry.data.get(CONF_USER_MAPPING, {})
-        mapped_ids = set()
+        mapped_names = {}
         for user in users:
             user_id = mapping.get(user.id)
-            if type(user_id) is not int or user_id not in member_names or user_id in mapped_ids:
+            if type(user_id) is not int or user_id not in member_names or user_id in mapped_names:
                 continue
-            mapped_ids.add(user_id)
+            mapped_names[user_id] = ha_labels[user.id]
             mapped_claimants.append({
                 "value": f"{entry_id}/ha_user/{user.id}",
                 "label": f"{user.name or user.id} (Home Assistant) → {member_names[user_id]} · {label}",
             })
         for member in active_members:
-            if member.user_id not in mapped_ids:
+            if member.user_id not in mapped_names:
                 name = member_names[member.user_id]
                 if member.username and member.username != name:
                     name = f"{name} (@{member.username})"
@@ -68,6 +70,15 @@ async def async_refresh_action_selectors(hass):
             members.append({"value": value, "label": f"{member.username} · {label}"})
             name = (member.display_name or "").strip() or member.username
             assignees.append((value, name, member.username, label))
+        away_names = {member_id: mapped_names.get(member_id, name) for member_id, name in member_names.items()}
+        away_name_counts = Counter(name.casefold() for name in away_names.values())
+        for member_id, name in away_names.items():
+            if away_name_counts[name.casefold()] > 1:
+                name = f"{name} (#{member_id})"
+            away_members.append({
+                "value": f"{entry_id}/{member_id}",
+                "label": f"{name} · {label}" if len(hass.data[DOMAIN]) > 1 else name,
+            })
         for task in config["coordinator"].data or []:
             if not task.is_active:
                 continue
@@ -91,7 +102,7 @@ async def async_refresh_action_selectors(hass):
     claimants.extend(sorted(member_claimants, key=lambda choice: choice["label"].casefold()))
     options = {"task": tasks, "reward": rewards, "completed_by_ha_user": ha_options,
                "completed_by_username": members, "assigned_to_username": assignee_options,
-               "claimant": claimants, "config_entry_id": integrations}
+               "claimant": claimants, "config_entry_id": integrations, "away_members": away_members}
     descriptions = await async_get_all_descriptions(hass)
     for service, original in descriptions.get(DOMAIN, {}).items():
         description = deepcopy(original)
@@ -102,6 +113,8 @@ async def async_refresh_action_selectors(hass):
                 selector = {"options": choices, "mode": "dropdown"}
                 if field in ("task", "reward", "config_entry_id"):
                     selector["custom_value"] = True
+                if field == "away_members":
+                    selector["multiple"] = True
                 description["fields"][field]["selector"] = {"select": selector}
         if description != original:
             async_set_service_schema(hass, DOMAIN, service, description)

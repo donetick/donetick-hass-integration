@@ -657,3 +657,61 @@ delete_history:
       required: false
       selector:
         text:
+
+set_away:
+  name: Set away mode
+  description: Start or schedule time away for Donetick circle members.
+  fields:
+    away_members:
+      name: Members
+      description: Choose members from one Donetick integration. Leave empty to use the calling Home Assistant user's mapping.
+      selector:
+        select:
+          options: []
+          multiple: true
+    start_date:
+      name: First day away
+      description: Defaults to today in the selected timezone.
+      selector:
+        date:
+    return_date:
+      name: First day back
+      description: Leave empty for open-ended time away.
+      selector:
+        date:
+    timezone:
+      name: Timezone
+      description: Defaults to the Home Assistant timezone. Use an IANA name such as Europe/Brussels.
+      selector:
+        text:
+    config_entry_id:
+      name: Donetick integration
+      description: Select the integration if multiple are configured and no members are selected.
+      selector:
+        select:
+          options: []
+
+end_away:
+  name: End away mode
+  description: Bring members back now or cancel their scheduled time away.
+  fields:
+    away_members:
+      name: Members
+      description: Choose members from one Donetick integration. Leave empty to use the calling Home Assistant user's mapping or supply an away period ID.
+      selector:
+        select:
+          options: []
+          multiple: true
+    period_id:
+      name: Away period ID
+      description: Use an ID returned by Set away mode in place of selecting members.
+      selector:
+        number:
+          min: 1
+          mode: box
+    config_entry_id:
+      name: Donetick integration
+      description: Select the integration if multiple are configured and no members are selected.
+      selector:
+        select:
+          options: []
