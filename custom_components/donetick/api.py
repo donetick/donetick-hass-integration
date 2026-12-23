@@ -6,6 +6,7 @@ import json
 import re
 from typing import List, Optional
 import aiohttp
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
@@ -155,6 +156,45 @@ class DonetickApiClient:
                                       headers=self._headers(), json={"userId": user_id} if user_id else {}, timeout=API_TIMEOUT) as response:
             await self._raise_for_status(response, "reward request")
             return await response.json()
+
+    async def _async_away_request(self, method: str, suffix: str = "", **kwargs):
+        async with self._session.request(
+            method, f"{self._base_url}/api/v1/away{suffix}",
+            headers=self._headers(), timeout=API_TIMEOUT, **kwargs,
+        ) as response:
+            if response.status >= 400:
+                try:
+                    error = await response.json()
+                except (aiohttp.ContentTypeError, ValueError):
+                    error = {}
+                if isinstance(error, dict):
+                    if error.get("code") == "insufficient_scope":
+                        raise HomeAssistantError(
+                            "Donetick denied API-token access to away mode. "
+                            "Use a Donetick version that supports away mode for API tokens "
+                            "and grant the token the required away permissions."
+                        )
+                    if error.get("error"):
+                        raise HomeAssistantError(f"Donetick away mode: {error['error']}")
+                response.raise_for_status()
+            return (await response.json())["res"]
+
+    async def async_set_away(
+        self, user_ids: list[int], start_date: str, return_date: str | None, timezone: str,
+    ) -> list[dict]:
+        """Create an away period for each selected member."""
+        return await self._async_away_request("POST", json={
+            "userIds": user_ids, "startDate": start_date, "returnDate": return_date,
+            "timezone": timezone,
+        })
+
+    async def async_get_away(self) -> list[dict]:
+        """List scheduled and active away periods in the circle."""
+        return await self._async_away_request("GET") or []
+
+    async def async_end_away(self, period_id: int) -> dict:
+        """End or cancel one away period."""
+        return await self._async_away_request("POST", f"/{period_id}/end")
 
     async def async_adjust_member_points(self, circle_id: int, user_id: int, action: str, points: int) -> None:
         """Add or remove a member's points through Donetick's admin API."""

@@ -17,6 +17,7 @@ from hashlib import sha256
 from .const import (DOMAIN, CONF_URL, CONF_TOKEN, CONF_SHOW_DUE_IN, CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL, SERVICE_REDEEM_REWARD, SERVICE_GET_REWARD_WEBHOOK_URL, REWARD_APPROVED_EVENT,
                     HISTORY_COMPLETED, HISTORY_PENDING_APPROVAL)
 from .api import DonetickApiClient, normalize_due_date
+from .away import END_AWAY_SCHEMA, SERVICE_END_AWAY, SERVICE_SET_AWAY, SET_AWAY_SCHEMA, async_away_action
 from .user_mapping import completion_user, mapped_donetick_user
 from .frontend import async_setup_frontend
 from .completion_history import async_completed_occurrences
@@ -325,6 +326,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             raise ServiceValidationError("No matching Donetick integration found")
         return {"url": hass.data[DOMAIN][entry.entry_id]["reward_webhook_url"]}
 
+    async def away_handler(call: ServiceCall) -> ServiceResponse | None:
+        result = await async_away_action(hass, call, _get_config_entry)
+        return result if call.return_response else None
+
     hass.services.async_register(
         DOMAIN,
         SERVICE_COMPLETE_TASK,
@@ -373,6 +378,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.services.async_register(
         DOMAIN, SERVICE_GET_REWARD_WEBHOOK_URL, get_reward_webhook_url_handler,
         schema=GET_REWARD_WEBHOOK_URL_SCHEMA, supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_SET_AWAY, away_handler,
+        schema=SET_AWAY_SCHEMA, supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_END_AWAY, away_handler,
+        schema=END_AWAY_SCHEMA, supports_response=SupportsResponse.OPTIONAL,
     )
     _LOGGER.debug("Registered services: %s.%s, %s.%s, %s.%s, %s.%s, %s.%s",
                   DOMAIN, SERVICE_COMPLETE_TASK, DOMAIN, SERVICE_CREATE_TASK,
@@ -757,7 +770,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         
         # Remove services if this is the last config entry
         if not hass.data[DOMAIN]:
-            for service_name in [SERVICE_COMPLETE_TASK, SERVICE_CREATE_TASK, SERVICE_UPDATE_TASK, SERVICE_DELETE_TASK, SERVICE_SKIP_TASK, SERVICE_COMPLETE_ASSIGNED_TASK, SERVICE_POSTPONE_TASK, SERVICE_DELETE_HISTORY, SERVICE_COMPLETE_CHORE, SERVICE_REDEEM_REWARD, SERVICE_GET_REWARD_WEBHOOK_URL]:
+            for service_name in (
+                SERVICE_COMPLETE_TASK, SERVICE_CREATE_TASK, SERVICE_UPDATE_TASK,
+                SERVICE_DELETE_TASK, SERVICE_SKIP_TASK, SERVICE_COMPLETE_ASSIGNED_TASK,
+                SERVICE_POSTPONE_TASK, SERVICE_DELETE_HISTORY, SERVICE_COMPLETE_CHORE,
+                SERVICE_REDEEM_REWARD, SERVICE_GET_REWARD_WEBHOOK_URL,
+                SERVICE_SET_AWAY, SERVICE_END_AWAY,
+            ):
                 if hass.services.has_service(DOMAIN, service_name):
                     hass.services.async_remove(DOMAIN, service_name)
             _LOGGER.debug("Removed services: %s.%s, %s.%s, %s.%s, %s.%s", 

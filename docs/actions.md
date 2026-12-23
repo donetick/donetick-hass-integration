@@ -2,10 +2,33 @@
 
 ## On this page
 
+- [Away mode](#away-mode)
 - [Completion, undo, and task creation](#completion-undo-and-task-creation)
 - [Assignment, points, priority, and repeats in automations](#assignment-points-priority-and-repeats-in-automations)
 
 [Back to the integration README](../README.md)
+
+## Away mode
+
+`donetick.set_away` starts or schedules time away for one or more members in a
+Donetick circle. The member picker shows each active member once, using the
+mapped Home Assistant name where available and the Donetick name otherwise.
+Leave Members empty to use the calling Home Assistant user's mapping. An
+automation without a mapped caller must select members explicitly.
+
+The start date defaults to today in Home Assistant's timezone. Set Timezone to
+use a different IANA timezone. The return date is the first day back. Leave it
+empty for open-ended time away.
+
+`donetick.end_away` brings selected members back immediately or cancels their
+scheduled time away. It also accepts a `period_id` in place of Members. To get
+period IDs in an automation, set `response_variable` on `donetick.set_away`
+and read `periods[].id` and `config_entry_id` from the response. When several
+Donetick integrations are loaded, choose the integration if you leave Members empty.
+
+Both actions require a Donetick server that grants API tokens access to the
+away endpoints. Ending by member also requires permission to list open away
+periods. Donetick applies the API token owner's circle permissions.
 
 ## Completion, undo, and task creation
 

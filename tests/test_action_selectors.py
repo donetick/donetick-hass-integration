@@ -301,3 +301,35 @@ class PickerResolutionTests(unittest.IsolatedAsyncioTestCase):
             {'value': 'one/sam1', 'label': 'Sam (sam1)'},
             {'value': 'one/sam2', 'label': 'Sam (sam2)'},
         ])
+
+    async def test_away_picker_prefers_mapped_ha_names_and_lists_each_member_once(self):
+        descriptions = {'donetick': {action: {'fields': {'away_members': {}}}
+                                     for action in ('set_away', 'end_away')}}
+        update = Mock()
+        self.namespace.update(async_get_all_descriptions=AsyncMock(return_value=descriptions),
+                              async_set_service_schema=update)
+        fallback = SimpleNamespace(user_id=8, username='fallback', display_name='Fallback', is_active=True)
+        inactive = SimpleNamespace(user_id=9, username='former', display_name='Former', is_active=False)
+        self.hass.data['donetick']['one'].update(
+            coordinator=SimpleNamespace(data=[]), circle_members=[self.members[0], fallback, fallback, inactive])
+        users = [
+            SimpleNamespace(id=user_id, name=name, is_active=active, system_generated=False)
+            for user_id, name, active in (
+                ('ha1', 'Alice in HA', True), ('ha2', 'Other alias', True),
+                ('ha3', 'Inactive HA alias', False), ('ha4', 'Former HA', True),
+            )
+        ]
+        self.hass.auth = SimpleNamespace(async_get_users=AsyncMock(return_value=users))
+        self.hass.config_entries = SimpleNamespace(async_get_entry=lambda entry_id: SimpleNamespace(
+            title='Local', data={'user_mapping': {'ha1': 7, 'ha2': 7, 'ha3': 8, 'ha4': 9}},
+        ))
+        self.hass.bus = SimpleNamespace(async_fire=Mock())
+        await self.namespace['async_refresh_action_selectors'](self.hass)
+        self.assertEqual(update.call_count, 2)
+        for update_call in update.call_args_list:
+            choices = update_call.args[3]['fields']['away_members']['selector']['select']
+            self.assertTrue(choices['multiple'])
+            self.assertEqual(choices['options'], [
+                {'value': 'one/7', 'label': 'Alice in HA'},
+                {'value': 'one/8', 'label': 'Fallback'},
+            ])
