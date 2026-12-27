@@ -46,8 +46,8 @@ class RecurrencePayloadTests(unittest.TestCase):
                             schedule_time='18:30:00', schedule_from='completion')
         self.assertEqual(result['frequency'], 3)
         self.assertEqual(result['frequencyMetadata']['unit'], 'weeks')
-        self.assertEqual(result['frequencyMetadata']['time'], '2026-11-02T18:30:00+00:00')
-        self.assertNotIn('timezone', result['frequencyMetadata'])
+        self.assertEqual(result['frequencyMetadata']['time'], '2026-11-02T18:30:00+01:00')
+        self.assertEqual(result['frequencyMetadata']['timezone'], 'Europe/Brussels')
         self.assertTrue(result['isRolling'])
         for key in ('name', 'description', 'assignedTo', 'assignees', 'assignStrategy', 'updatedAt',
                     'isActive', 'isPrivate', 'projectId', 'priority', 'points', 'requireApproval',
@@ -137,17 +137,17 @@ class RecurrencePayloadTests(unittest.TestCase):
         self.assertTrue(result['isActive'])
         self.assertEqual(result['description'], '')
 
-    def test_explicit_time_uses_server_default_without_timezone_metadata(self):
+    def test_explicit_time_uses_home_assistant_timezone(self):
         self.task.update(frequencyType='interval', frequencyMetadata={
-            'unit': 'days', 'time': '2026-07-01T16:00:00Z', 'timezone': 'Europe/Brussels'})
+            'unit': 'days', 'time': '2026-07-01T16:00:00Z', 'timezone': 'UTC'})
         result = self.build(schedule_time='18:30')
-        self.assertEqual(result['frequencyMetadata']['time'], '2026-11-02T18:30:00+00:00')
-        self.assertNotIn('timezone', result['frequencyMetadata'])
+        self.assertEqual(result['frequencyMetadata']['time'], '2026-11-02T18:30:00+01:00')
+        self.assertEqual(result['frequencyMetadata']['timezone'], 'Europe/Brussels')
 
-    def test_new_schedule_uses_due_in_server_default_timezone(self):
+    def test_new_schedule_uses_due_in_home_assistant_timezone(self):
         result = self.build(frequency_type='interval')
-        self.assertEqual(result['frequencyMetadata']['time'], '2026-11-02T08:00:00+00:00')
-        self.assertNotIn('timezone', result['frequencyMetadata'])
+        self.assertEqual(result['frequencyMetadata']['time'], '2026-11-02T09:00:00+01:00')
+        self.assertEqual(result['frequencyMetadata']['timezone'], 'Europe/Brussels')
 
     def test_trigger_conversion_retains_or_removes_association_as_editor_does(self):
         self.task['frequencyType'] = 'trigger'

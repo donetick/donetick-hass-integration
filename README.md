@@ -581,10 +581,10 @@ For custom intervals, set **Repeat every** and **Interval unit**. For selected
 weekdays, choose **Days of the week** and either **Every week** or **Nth weekday
 of the month**, then select first/second/third/fourth/last occurrences. For a day
 of selected months, choose **Months of the year** and **Day of the month**.
-**Custom repeat time** applies to these three custom patterns and uses Donetick's
-default timezone (currently UTC). Home Assistant does not set a schedule timezone.
-Partial edits preserve timezone metadata already stored by Donetick; explicitly
-changing the repeat time returns it to the server default.
+**Custom repeat time** applies to these three custom patterns and uses Home
+Assistant's timezone, so the local time is kept across DST changes. Partial edits
+preserve timezone metadata already stored by Donetick; explicitly changing the
+repeat time switches the task to Home Assistant's timezone.
 
 Unchecked fields keep their current values. When changing pattern, incompatible
 old pattern details are cleared, and the new pattern's required fields must be
