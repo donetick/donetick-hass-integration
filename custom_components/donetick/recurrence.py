@@ -1,6 +1,6 @@
 """Build task-editor payloads using Donetick's recurrence model."""
 from copy import deepcopy
-from datetime import datetime, time, timezone
+from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
 RECURRENCE_FIELDS = (
@@ -122,16 +122,17 @@ def build_recurrence_payload(task, changes, default_timezone="UTC", *, name=None
         payload["frequency"] = day
 
     if kind in CUSTOM_TYPES and ("schedule_time" in changes or not metadata.get("time")):
-        # Use Donetick's UTC fallback; HA does not configure schedule timezones.
-        due = datetime.fromisoformat(payload["nextDueDate"].replace("Z", "+00:00")).astimezone(timezone.utc)
+        # Donetick schedules in this timezone, so the local time survives DST changes.
+        zone = ZoneInfo(default_timezone)
+        due = datetime.fromisoformat(payload["nextDueDate"].replace("Z", "+00:00")).astimezone(zone)
         if "schedule_time" in changes:
             clock = time.fromisoformat(changes["schedule_time"])
             if clock.tzinfo is not None:
                 raise ValueError("Custom repeat time must be a time without a UTC offset")
         else:
             clock = due.time()
-        metadata["time"] = datetime.combine(due.date(), clock, tzinfo=timezone.utc).isoformat()
-        metadata.pop("timezone", None)
+        metadata["time"] = datetime.combine(due.date(), clock, tzinfo=zone).isoformat()
+        metadata["timezone"] = default_timezone
     if kind == "trigger" and not task.get("thingChore"):
         raise ValueError("Configure a Thing trigger in Donetick before selecting the trigger schedule")
     if changed_type and previous_type == "trigger" and kind != "trigger":

@@ -245,7 +245,7 @@ In **Update Task**, open **Repeat schedule**. Patterns include one-time, daily, 
 
 The editor shows fields for the selected pattern. Custom intervals use **Repeat every** and **Interval unit**; weekday and month patterns show their own controls. For selected weekdays, choose **Every week** or **Nth weekday of the month**, then choose occurrences. For selected months, choose the month and day. Templated patterns show all controls because HA cannot know the value before execution. Switching patterns clears incompatible fields; YAML values remain visible for review.
 
-Repeating tasks need a first **Due Date**; adding recurrence does not move it. New intervals default to every day. **Custom repeat time** applies to custom patterns and uses Donetick's default timezone (currently UTC). HA does not set a schedule timezone. Partial edits preserve stored timezone metadata; changing repeat time resets it to the server default. Date-only recurrence edits mean local end of day. Use **Due Date** to move the current occurrence or change the time of a standard daily/weekly/monthly/yearly schedule.
+Repeating tasks need a first **Due Date**; adding recurrence does not move it. New intervals default to every day. **Custom repeat time** applies to custom patterns and uses HA's timezone, so the local time is kept across DST changes. Partial edits preserve stored timezone metadata; changing repeat time switches the task to HA's timezone. Date-only recurrence edits mean local end of day. Use **Due Date** to move the current occurrence or change the time of a standard daily/weekly/monthly/yearly schedule.
 
 ```yaml
 action: donetick.update_task

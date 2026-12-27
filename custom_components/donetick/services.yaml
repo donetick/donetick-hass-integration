@@ -286,7 +286,7 @@ create_task:
               mode: box
         schedule_time:
           name: Custom repeat time
-          description: Time of day in Donetick's default timezone (UTC) for custom intervals, weekdays, or selected months. Use Due Date to change the time of the current occurrence or a standard daily, weekly, monthly, or yearly schedule.
+          description: Time of day in Home Assistant's timezone for custom intervals, weekdays, or selected months. Use Due Date to change the time of the current occurrence or a standard daily, weekly, monthly, or yearly schedule.
           selector:
             time:
         schedule_from:
